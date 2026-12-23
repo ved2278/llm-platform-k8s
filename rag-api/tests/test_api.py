@@ -1,0 +1,72 @@
+import httpx
+import pytest
+import respx
+from fastapi.testclient import TestClient
+
+from app.config import Settings
+from app.main import create_app
+
+S = Settings(embed_url="http://tei", qdrant_url="http://qdrant", llm_base_url="http://llm/v1", llm_api_key="k")
+
+
+def client(router: respx.MockRouter) -> TestClient:
+    return TestClient(create_app(S, transport=httpx.MockTransport(router.handler)))
+
+
+@pytest.fixture
+def router():
+    with respx.mock(assert_all_called=False) as r:
+        yield r
+
+
+def test_health_and_metrics(router):
+    with client(router) as c:
+        assert c.get("/healthz").json() == {"status": "ok"}
+        assert "rag_requests_total" in c.get("/metrics").text
+
+
+def test_ingest_creates_collection_and_upserts(router):
+    router.post("http://tei/embed").mock(return_value=httpx.Response(200, json=[[0.1, 0.2, 0.3]] * 2))
+    router.get("http://qdrant/collections/docs").mock(return_value=httpx.Response(404))
+    create = router.put("http://qdrant/collections/docs").mock(return_value=httpx.Response(200, json={"result": True}))
+    upsert = router.put("http://qdrant/collections/docs/points?wait=true").mock(return_value=httpx.Response(200, json={"result": {}}))
+    with client(router) as c:
+        r = c.post("/v1/ingest", json={"documents": [{"source": "a.md", "text": "hello world"}, {"source": "b.md", "text": "second doc"}]})
+    assert r.status_code == 200 and r.json() == {"documents": 2, "chunks": 2}
+    assert create.called and upsert.called
+
+
+def test_ask_returns_answer_with_sources(router):
+    router.post("http://tei/embed").mock(return_value=httpx.Response(200, json=[[0.1, 0.2, 0.3]]))
+    router.post("http://qdrant/collections/docs/points/search").mock(return_value=httpx.Response(200, json={"result": [
+        {"score": 0.91234, "payload": {"source": "runbook.md", "text": "Restart the pod with kubectl."}}]}))
+    llm = router.post("http://llm/v1/chat/completions").mock(return_value=httpx.Response(200, json={
+        "choices": [{"message": {"content": "Restart it with kubectl [1]."}}],
+        "usage": {"prompt_tokens": 50, "completion_tokens": 8}}))
+    with client(router) as c:
+        r = c.post("/v1/ask", json={"question": "How do I restart?"})
+    body = r.json()
+    assert r.status_code == 200
+    assert body["answer"].endswith("[1].")
+    assert body["sources"] == [{"n": 1, "source": "runbook.md", "score": 0.9123}]
+    assert llm.calls.last.request.headers["authorization"] == "Bearer k"
+
+
+def test_ask_without_documents(router):
+    router.post("http://tei/embed").mock(return_value=httpx.Response(200, json=[[0.1]]))
+    router.post("http://qdrant/collections/docs/points/search").mock(return_value=httpx.Response(404))
+    with client(router) as c:
+        r = c.post("/v1/ask", json={"question": "anything?"})
+    assert r.status_code == 200 and r.json()["sources"] == []
+
+
+def test_upstream_failure_is_502(router):
+    router.post("http://tei/embed").mock(return_value=httpx.Response(503))
+    with client(router) as c:
+        r = c.post("/v1/ask", json={"question": "anything?"})
+    assert r.status_code == 502
+
+
+def test_input_validation(router):
+    with client(router) as c:
+        assert c.post("/v1/ask", json={"question": "x"}).status_code == 422
