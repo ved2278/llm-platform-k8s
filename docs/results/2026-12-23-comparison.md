@@ -9,6 +9,7 @@ All runs on AKS `aks-sre`, llm pool 1 × Standard_D4ds_v4 (4 vCPU, 16 GB), llama
 | 3a · table rows (CI) | + one chunk per row for tables > 4 rows, whole table dropped (65 chunks) | 3 | same | 12 | 11 / 12 (92%) | not run | not run |
 | 3b · rows + whole table (CI) | rows **and** the whole table indexed (71 chunks) | 3 | same | 12 | 10 / 12 (83%) | not run | not run |
 | 3c · small-to-big (23 Dec, evening) | rows indexed; a matched row returns its whole table, de-duplicated (65 chunks) | 3 | same | 12 | **11 / 12 (92%)** (CI and cluster agree) | 10 / 12 (83%) | 8.5 s / 28.6 s |
+| 4 · repeat penalty (24 Dec, night) | same as 3c; llama.cpp `--repeat-penalty 1.1`; output guard active | 3 | same | 12 | 11 / 12 (92%) | **11 / 12 (92%)** | 9.7 s / **13.1 s** |
 
 \* `runbook-first-step` answered "First, confirm the impact … by checking the burn-rate and any restarts", which is correct. The golden set required the exact phrase "confirm impact"; the extra "the" failed it. Fixed by adding "confirm the impact" as an accepted phrase. Both numbers are kept here so the change is visible.
 
@@ -53,8 +54,22 @@ Also found by the gate: after row chunking the corpus grew from 27 to 65 chunks 
 
 Retrieval improved (83% → 92%) and `gameday-duration` is now answered correctly, but full-answer accuracy stayed at 83% because one retrieval fix was offset by one generation failure.
 
-**Changes after Run 3c (not yet measured on the cluster):**
+**Changes after Run 3c (measured in Run 4, below):**
 - llama.cpp now runs with `--repeat-penalty 1.1`, a mild, standard setting against repetition loops.
 - rag-api detects degenerate output (no real words, or a loop where fewer than 20% of tokens are distinct) and returns "I don't know: the model did not produce a usable answer." instead. Each case is counted in `rag_degenerate_answers_total`, so it shows up in Prometheus rather than reaching users silently.
 
-The guard does not make a wrong answer right; it stops garbage from being presented as an answer. Whether the repeat penalty fixes `logs-collector` will be measured in the next cluster session.
+The guard does not make a wrong answer right; it stops garbage from being presented as an answer.
+
+## Run 4: repeat penalty, measured
+
+| | Run 3c | Run 4 |
+|---|---|---|
+| Fully correct | 10 / 12 (83%) | **11 / 12 (92%)** |
+| `logs-collector` | ❌ repetition loop, 28.6 s | ✅ correct, 10.6 s |
+| Latency p50 / max | 8.5 s / 28.6 s | 9.7 s / **13.1 s** |
+| Answers replaced by the guard | n/a | 0 (`rag_degenerate_answers_total 0`) |
+
+- The repetition loop did not recur and `logs-collector` is answered correctly. Without the loop running to the 256-token limit, the worst-case latency fell by more than half.
+- The median rose by about 1 s. With 12 questions and one run per setting, that is within normal run-to-run variation; it is recorded, not explained away.
+- This is **one run**. It shows the loop is no longer reproducible on this golden set, not that it can never happen; the guard and its metric stay in place for that reason.
+- The remaining failure, `node-sizes`, is the known retrieval wording gap described above.

@@ -8,7 +8,7 @@ It runs on the same GitOps and SRE foundation as [aks-sre-platform](https://gith
 
 **Design: CPU-first, GPU-ready.** The free-trial subscription has no GPU quota, so the model runs quantised on CPU. Every client talks to an OpenAI-compatible gateway (LiteLLM), so a GPU backend (vLLM) can be added later as a configuration change, not a rewrite.
 
-> **Status (Dec 2026):** deployed and measured on AKS. The RAG pipeline, secure CI, an automatic quality gate and three measured improvement rounds are done. LLM SLOs and GPU serving are planned, not built.
+> **Status (Dec 2026):** deployed and measured on AKS. The RAG pipeline, secure CI, an automatic quality gate and four measured improvement rounds are done. LLM SLOs and GPU serving are planned, not built.
 
 ## Results at a glance
 
@@ -19,10 +19,12 @@ The test corpus is the aks-sre-platform README, runbook and postmortem. The gold
 | Baseline | Qwen2.5 1.5B on CPU, 180-word chunks, top_k 4 | not measured | 0 / 3 (hand-graded) | 27 s |
 | 2 | Chunk by Markdown structure, top_k 3, stricter prompt | 10 / 12 (83%) | **10 / 12 (83%)** | **7.9 s** |
 | 3c | Small-to-big table retrieval | **11 / 12 (92%)** | 10 / 12 (83%) | 8.5 s |
+| 4 | llama.cpp `--repeat-penalty 1.1` + output guard | 11 / 12 (92%) | **11 / 12 (92%)** | 9.7 s (max 13.1 s, was 28.6 s) |
 
-- Same model and hardware throughout. Going from **0/3 to 10/12** and **27 s to 8 s** came from retrieval and prompt design, mainly by sending fewer, more relevant tokens to a CPU-bound model.
+- Same model and hardware throughout. Going from **0/3 to 11/12** and **27 s to under 10 s** came from retrieval and prompt design, mainly by sending fewer, more relevant tokens to a CPU-bound model.
 - Retrieval scores match between the CI gate and the cluster (0.917 in both).
-- The two remaining failures are explained, not hidden: one is a wording gap between a question and the docs (retrieval), the other a repetition loop in the 1.5B model (generation). The golden questions were **not** reworded to make them pass.
+- A repetition loop in the 1.5B model (one answer was `[3] [3] [3] …` until the token limit) was fixed by a repeat penalty: that question now passes and the slowest answer fell from 28.6 s to 13.1 s (one run).
+- The one remaining failure is a wording gap between a question and the docs (retrieval); the model answers "I don't know" rather than guessing. The golden questions were **not** reworded to make them pass.
 
 Full log, failures and every grading change: [docs/results/2026-12-23-comparison.md](docs/results/2026-12-23-comparison.md)
 
@@ -74,7 +76,7 @@ Problems found while building, and what was done about them:
 |---|---|---|
 | TEI accepts at most 32 inputs per request | The quality gate failed with 502 on ingest once chunks grew from 27 to 65 | Batched embedding calls; a unit test reproduces the limit |
 | Row chunks vs. whole tables | CI measured 0.833 → 0.917 → 0.833 across three chunking variants | Small-to-big retrieval: index rows, return the parent table |
-| 1.5B model repetition loop | One answer was `[1] [2] [3] [3] [3] …` until the token limit (28.6 s) | Output guard + `rag_degenerate_answers_total` metric; llama.cpp `--repeat-penalty 1.1` (added, not yet measured) |
+| 1.5B model repetition loop | One answer was `[1] [2] [3] [3] [3] …` until the token limit (28.6 s) | Output guard + `rag_degenerate_answers_total` metric; llama.cpp `--repeat-penalty 1.1`: the question now passes, worst-case latency 28.6 s → 13.1 s |
 | Grader too literal | "confirm the impact" failed against "confirm impact" | Accepted phrase added; both scores kept in the results log |
 | Moving image tag | Re-pinning silently changed the llama.cpp digest | `pin-images.sh` keeps existing pins unless `REFRESH=1` |
 
@@ -136,7 +138,7 @@ cd rag-api && pip install -r requirements-dev.txt && pytest -q
 
 ## Roadmap
 
-- [ ] Measure the repeat-penalty change on the cluster
+- [x] Measure the repeat-penalty change on the cluster (run 4: 11/12, max latency 13.1 s)
 - [ ] LLM SLOs (latency, error rate) with burn-rate alerts on the existing Prometheus
 - [ ] Grafana dashboard for the RAG stage metrics
 - [ ] vLLM backend on GPU behind the same LiteLLM gateway, when GPU quota is available
