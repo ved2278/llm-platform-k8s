@@ -4,7 +4,7 @@ A self-hosted **LLM and RAG serving platform** on Azure Kubernetes Service, buil
 
 **Design: CPU-first, GPU-ready.** The free-trial subscription has no GPU quota, so models run quantised on CPU today. Every client talks to an OpenAI-compatible gateway (LiteLLM), so moving to GPU serving (vLLM) later is a configuration change, not a rewrite.
 
-> **Status (Dec 2026): in progress.** Built: the RAG API (Python/FastAPI) with tests, Dockerfile and a secure CI pipeline. Next: model serving, embeddings, vector database and gateway on AKS via Argo CD.
+> **Status (Dec 2026): in progress.** Built: the RAG API with tests, Dockerfile and a secure CI pipeline (SHA-pinned actions, Trivy, cosign); the full serving stack as Kustomize manifests with images pinned by digest. Next: first end-to-end run on AKS, then LLM SLOs and an evaluation gate.
 
 ## Components
 
@@ -12,13 +12,20 @@ A self-hosted **LLM and RAG serving platform** on Azure Kubernetes Service, buil
 |---|---|---|
 | `rag-api/` | FastAPI service: ingest documents, answer questions with sources, Prometheus metrics | ✅ built, 12 tests |
 | CI (`.github/workflows/rag-api.yaml`) | pytest → build → Trivy scan → push to GHCR → cosign keyless signing, no stored secrets | ✅ built |
-| llama.cpp server | Quantised model on CPU, OpenAI-compatible API | ⏳ next |
-| LiteLLM | Gateway: API keys, rate limits, metrics, backend switching | ⏳ next |
-| TEI | Embeddings on CPU | ⏳ next |
-| Qdrant | Vector database | ⏳ next |
+| llama.cpp server | Qwen2.5 1.5B Instruct (Q4_K_M) on CPU, OpenAI-compatible API, Prometheus metrics | 🧩 manifests ready |
+| LiteLLM | Gateway: one API key, backend switching (CPU today, vLLM on GPU later) | 🧩 manifests ready |
+| TEI | Embeddings on CPU (BAAI/bge-small-en-v1.5) | 🧩 manifests ready |
+| Qdrant | Vector database | 🧩 manifests ready |
 | LLM SLOs | Latency and error-rate SLOs on the existing Prometheus/Grafana | ⏳ planned |
 | RAG evaluation gate | Answer-quality checks in CI | ⏳ planned |
 | vLLM on GPU | Same gateway, GPU backend | ⏳ planned (needs paid GPU quota) |
+
+## How it runs
+
+- Deployed by **Argo CD** on the [aks-sre-platform](https://github.com/ved2278/aks-sre-platform) cluster (`gitops/apps/llm-platform.yaml` there points at `gitops/llm-stack` here).
+- Runs on an optional, tainted **llm node pool** (`TF_VAR_enable_llm_pool=true`), falling back to the apps pool.
+- Every image is pinned by **digest** (`scripts/pin-images.sh`); the gateway key is a Kubernetes Secret created at session start (`scripts/llm-secret.sh`), never stored in Git.
+- `scripts/demo.sh` ingests the platform's own README, runbook and postmortem, then asks questions about them.
 
 ## RAG API
 

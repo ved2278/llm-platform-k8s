@@ -1,0 +1,14 @@
+# Prometheus (from aks-sre-platform) scrapes our API and the model server.
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata: { name: rag-api }
+spec:
+  selector: { matchLabels: { app: rag-api } }
+  endpoints: [ { port: http, path: /metrics, interval: 15s } ]
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata: { name: llama }
+spec:
+  selector: { matchLabels: { app: llama } }
+  endpoints: [ { port: http, path: /metrics, interval: 15s } ]

@@ -1,0 +1,65 @@
+# Gateway: one OpenAI-compatible endpoint with an API key in front of the model servers.
+# Switching to vLLM on GPU later = changing api_base/model below; clients do not change.
+apiVersion: v1
+kind: ConfigMap
+metadata: { name: litellm-config }
+data:
+  config.yaml: |
+    model_list:
+      - model_name: chat-default
+        litellm_params:
+          model: openai/qwen2.5-1.5b-instruct
+          api_base: http://llama.llm.svc.cluster.local:8080/v1
+          api_key: not-needed
+          timeout: 120
+    litellm_settings:
+      request_timeout: 120
+      num_retries: 1
+    general_settings:
+      master_key: os.environ/LITELLM_MASTER_KEY
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: litellm, labels: { app: litellm } }
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: litellm } }
+  template:
+    metadata:
+      labels: { app: litellm }
+      annotations: { config-version: "1" }
+    spec:
+      # Prefer the dedicated llm node pool; fall back to the apps pool if it is not enabled.
+      tolerations:
+        - { key: workload, operator: Equal, value: llm, effect: NoSchedule }
+      affinity:
+        nodeAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              preference: { matchExpressions: [ { key: workload, operator: In, values: [llm] } ] }
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+              - matchExpressions: [ { key: workload, operator: In, values: [llm, apps] } ]
+      containers:
+        - name: litellm
+          image: ghcr.io/berriai/litellm
+          args: ["--config", "/etc/litellm/config.yaml", "--port", "4000"]
+          env:
+            - name: LITELLM_MASTER_KEY
+              valueFrom: { secretKeyRef: { name: litellm-master-key, key: key } }
+          ports: [ { name: http, containerPort: 4000 } ]
+          startupProbe: { httpGet: { path: /health/liveliness, port: http }, periodSeconds: 5, failureThreshold: 60 }
+          readinessProbe: { httpGet: { path: /health/readiness, port: http }, periodSeconds: 10 }
+          resources:
+            requests: { cpu: 100m, memory: 512Mi }
+            limits: { memory: 1Gi }
+          securityContext: { allowPrivilegeEscalation: false }
+          volumeMounts: [ { name: config, mountPath: /etc/litellm } ]
+      volumes: [ { name: config, configMap: { name: litellm-config } } ]
+---
+apiVersion: v1
+kind: Service
+metadata: { name: litellm, labels: { app: litellm } }
+spec:
+  selector: { app: litellm }
+  ports: [ { name: http, port: 4000, targetPort: http } ]

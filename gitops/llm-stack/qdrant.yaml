@@ -1,0 +1,38 @@
+# Vector database. emptyDir storage: data is rebuilt by re-ingesting after each cluster rebuild.
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: qdrant, labels: { app: qdrant } }
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: qdrant } }
+  template:
+    metadata: { labels: { app: qdrant } }
+    spec:
+      # Prefer the dedicated llm node pool; fall back to the apps pool if it is not enabled.
+      tolerations:
+        - { key: workload, operator: Equal, value: llm, effect: NoSchedule }
+      affinity:
+        nodeAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              preference: { matchExpressions: [ { key: workload, operator: In, values: [llm] } ] }
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+              - matchExpressions: [ { key: workload, operator: In, values: [llm, apps] } ]
+      containers:
+        - name: qdrant
+          image: qdrant/qdrant
+          ports: [ { name: http, containerPort: 6333 } ]
+          readinessProbe: { httpGet: { path: /readyz, port: http }, periodSeconds: 5 }
+          resources:
+            requests: { cpu: 100m, memory: 256Mi }
+            limits: { memory: 1Gi }
+          volumeMounts: [ { name: data, mountPath: /qdrant/storage } ]
+      volumes: [ { name: data, emptyDir: { sizeLimit: 5Gi } } ]
+---
+apiVersion: v1
+kind: Service
+metadata: { name: qdrant, labels: { app: qdrant } }
+spec:
+  selector: { app: qdrant }
+  ports: [ { name: http, port: 6333, targetPort: http } ]

@@ -1,0 +1,49 @@
+# Our own service, built, scanned and signed by .github/workflows/rag-api.yaml.
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: rag-api, labels: { app: rag-api } }
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: rag-api } }
+  template:
+    metadata: { labels: { app: rag-api } }
+    spec:
+      # Prefer the dedicated llm node pool; fall back to the apps pool if it is not enabled.
+      tolerations:
+        - { key: workload, operator: Equal, value: llm, effect: NoSchedule }
+      affinity:
+        nodeAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              preference: { matchExpressions: [ { key: workload, operator: In, values: [llm] } ] }
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+              - matchExpressions: [ { key: workload, operator: In, values: [llm, apps] } ]
+      securityContext: { runAsNonRoot: true, runAsUser: 10001, seccompProfile: { type: RuntimeDefault } }
+      containers:
+        - name: rag-api
+          image: ghcr.io/ved2278/rag-api
+          env:
+            - { name: EMBED_URL, value: "http://tei.llm.svc.cluster.local" }
+            - { name: QDRANT_URL, value: "http://qdrant.llm.svc.cluster.local:6333" }
+            - { name: LLM_BASE_URL, value: "http://litellm.llm.svc.cluster.local:4000/v1" }
+            - { name: LLM_MODEL, value: chat-default }
+            - name: LLM_API_KEY
+              valueFrom: { secretKeyRef: { name: litellm-master-key, key: key } }
+          ports: [ { name: http, containerPort: 8080 } ]
+          readinessProbe: { httpGet: { path: /healthz, port: http }, periodSeconds: 5 }
+          livenessProbe: { httpGet: { path: /healthz, port: http }, periodSeconds: 20 }
+          resources:
+            requests: { cpu: 50m, memory: 128Mi }
+            limits: { memory: 256Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: rag-api, labels: { app: rag-api } }
+spec:
+  selector: { app: rag-api }
+  ports: [ { name: http, port: 80, targetPort: http } ]

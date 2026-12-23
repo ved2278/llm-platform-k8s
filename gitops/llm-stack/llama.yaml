@@ -1,0 +1,61 @@
+# Model server: llama.cpp with a 4-bit quantised Qwen2.5 1.5B Instruct, OpenAI-compatible API.
+# The model (~1 GB) downloads from Hugging Face at start-up into an emptyDir cache.
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: llama, labels: { app: llama } }
+spec:
+  replicas: 1
+  strategy: { type: Recreate }
+  selector: { matchLabels: { app: llama } }
+  template:
+    metadata: { labels: { app: llama } }
+    spec:
+      # Prefer the dedicated llm node pool; fall back to the apps pool if it is not enabled.
+      tolerations:
+        - { key: workload, operator: Equal, value: llm, effect: NoSchedule }
+      affinity:
+        nodeAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              preference: { matchExpressions: [ { key: workload, operator: In, values: [llm] } ] }
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+              - matchExpressions: [ { key: workload, operator: In, values: [llm, apps] } ]
+      containers:
+        - name: llama
+          image: ghcr.io/ggml-org/llama.cpp
+          args:
+            - --hf-repo
+            - Qwen/Qwen2.5-1.5B-Instruct-GGUF
+            - --hf-file
+            - qwen2.5-1.5b-instruct-q4_k_m.gguf
+            - --alias
+            - qwen2.5-1.5b-instruct
+            - --host
+            - 0.0.0.0
+            - --port
+            - "8080"
+            - --ctx-size
+            - "4096"
+            - --parallel
+            - "2"
+            - --threads
+            - "3"
+            - --metrics
+          env: [ { name: LLAMA_CACHE, value: /models } ]
+          ports: [ { name: http, containerPort: 8080 } ]
+          startupProbe: { httpGet: { path: /health, port: http }, periodSeconds: 10, failureThreshold: 90 }
+          readinessProbe: { httpGet: { path: /health, port: http }, periodSeconds: 10 }
+          resources:
+            requests: { cpu: "2", memory: 2Gi }
+            limits: { memory: 4Gi }
+          securityContext: { allowPrivilegeEscalation: false }
+          volumeMounts: [ { name: models, mountPath: /models } ]
+      volumes: [ { name: models, emptyDir: { sizeLimit: 10Gi } } ]
+---
+apiVersion: v1
+kind: Service
+metadata: { name: llama, labels: { app: llama } }
+spec:
+  selector: { app: llama }
+  ports: [ { name: http, port: 8080, targetPort: http } ]

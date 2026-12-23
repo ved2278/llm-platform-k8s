@@ -1,0 +1,41 @@
+# Embeddings: Hugging Face text-embeddings-inference (CPU build), small English model.
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: tei, labels: { app: tei } }
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: tei } }
+  template:
+    metadata: { labels: { app: tei } }
+    spec:
+      # Prefer the dedicated llm node pool; fall back to the apps pool if it is not enabled.
+      tolerations:
+        - { key: workload, operator: Equal, value: llm, effect: NoSchedule }
+      affinity:
+        nodeAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              preference: { matchExpressions: [ { key: workload, operator: In, values: [llm] } ] }
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+              - matchExpressions: [ { key: workload, operator: In, values: [llm, apps] } ]
+      containers:
+        - name: tei
+          image: ghcr.io/huggingface/text-embeddings-inference
+          args: ["--model-id", "BAAI/bge-small-en-v1.5", "--port", "80"]
+          env: [ { name: HUGGINGFACE_HUB_CACHE, value: /data } ]
+          ports: [ { name: http, containerPort: 80 } ]
+          startupProbe: { httpGet: { path: /health, port: http }, periodSeconds: 10, failureThreshold: 60 }
+          readinessProbe: { httpGet: { path: /health, port: http }, periodSeconds: 10 }
+          resources:
+            requests: { cpu: 500m, memory: 1Gi }
+            limits: { memory: 2Gi }
+          volumeMounts: [ { name: cache, mountPath: /data } ]
+      volumes: [ { name: cache, emptyDir: { sizeLimit: 5Gi } } ]
+---
+apiVersion: v1
+kind: Service
+metadata: { name: tei, labels: { app: tei } }
+spec:
+  selector: { app: tei }
+  ports: [ { name: http, port: 80, targetPort: http } ]
