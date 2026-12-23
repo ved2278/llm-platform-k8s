@@ -28,5 +28,5 @@ images:
     newTag: "main-stable"
     digest: sha256:985c86adab944dc7d8dc88ff8a1b8d325c221b196c965ab1747f29eb5a33fc07
   - name: ghcr.io/ved2278/rag-api
-    newTag: "sha-2f7ae7061be2fe0d34ee955efbe6c5be1fb6a27b"
-    digest: sha256:6e9b71ba91de5fd09fcc36c7d7f2bde984ccd4a6f0c813ed106b316799baa9e0
+    newTag: "sha-595ba3a9a936113ef3bc39501dda3b02b8b03988"
+    digest: sha256:86c0674e49c97053bf9f5650b8ef32dd5fbd20099282411660e4b01ae978c2f0
