@@ -45,6 +45,14 @@ def _blocks(lines: list[str]) -> list[str]:
     return blocks
 
 
+TABLE_ROW_SPLIT = 4  # tables with more data rows than this are also indexed one row at a time
+
+
+def _is_table(block: str) -> bool:
+    lines = block.splitlines()
+    return len(lines) >= 3 and all(l.lstrip().startswith("|") for l in lines) and set(lines[1].replace("|", "").strip()) <= set("-: ")
+
+
 def chunk_markdown(text: str, source: str = "", max_words: int = 220) -> list[dict]:
     """Returns [{"heading": "A > B", "text": "<source> > A > B\\n<content>"}]."""
     sections, path, cur = [], [], []
@@ -69,6 +77,14 @@ def chunk_markdown(text: str, source: str = "", max_words: int = 220) -> list[di
         prefix = " > ".join(p for p in (source, heading) if p)
         pack, words = [], 0
         for block in _blocks(lines):
+            if _is_table(block) and len(block.splitlines()) - 2 > TABLE_ROW_SPLIT:
+                # Large table: one chunk per row (with the header), so a single fact is retrievable.
+                if pack:
+                    out.append(_mk(heading, prefix, pack)); pack, words = [], 0
+                rows = block.splitlines()
+                for row in rows[2:]:
+                    out.append(_mk(heading, prefix, [rows[0] + "\n" + rows[1] + "\n" + row]))
+                continue
             n = len(block.split())
             if n > max_words:  # one huge block: fall back to word windows
                 if pack:

@@ -30,10 +30,12 @@ A self-hosted **LLM and RAG serving platform** on Azure Kubernetes Service, buil
 
 ## Results
 
-| Run | Setup | Score | Latency |
+| Run | Setup | Fully correct | Latency p50 |
 |---|---|---|---|
-| [Baseline, 23 Dec](docs/results/2026-12-23-baseline-cpu-qwen1.5b-full.md) | Qwen2.5 1.5B CPU, word chunks, top_k 4 | 0 / 3 fully correct | 23–29 s |
-| Next | Markdown chunking, top_k 3, stricter prompt | to be measured | to be measured |
+| Baseline | Qwen2.5 1.5B CPU, word chunks, top_k 4 | 0 / 3 | 27 s |
+| Markdown chunking + strict prompt | same model, top_k 3 | **10 / 12 (83%)** | **7.9 s** |
+
+Details, failures and the grading fix: [docs/results/2026-12-23-comparison.md](docs/results/2026-12-23-comparison.md)
 
 ## RAG API
 

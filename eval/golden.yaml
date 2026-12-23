@@ -17,7 +17,7 @@ questions:
     sources: [README.md, runbook.md]
   - id: runbook-first-step
     q: What should I do first when PodinfoAvailabilityBudgetFastBurn fires?
-    must_include: [["confirm impact", "slos & error budget", "which window is burning"]]
+    must_include: [["confirm impact", "confirm the impact", "slos & error budget", "which window is burning"]]
     sources: [runbook.md]
   - id: runbook-bad-deploy
     q: How do I mitigate a bad deploy according to the runbook?

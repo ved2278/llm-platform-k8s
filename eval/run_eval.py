@@ -69,8 +69,9 @@ def main() -> int:
     print(json.dumps(summary, indent=2))
 
     out = pathlib.Path(a.out); out.mkdir(parents=True, exist_ok=True)
-    stem = out / f"{summary['date']}-{a.label}-{a.mode}"
-    stem.with_suffix(".json").write_text(json.dumps({"summary": summary, "rows": rows}, indent=2))
+    stem = f"{summary['date']}-{a.label}-{a.mode}"  # plain strings: labels may contain dots (e.g. qwen1.5b)
+    md_path, json_path = out / f"{stem}.md", out / f"{stem}.json"
+    json_path.write_text(json.dumps({"summary": summary, "rows": rows}, indent=2))
     md = [f"# Eval: {a.label} ({a.mode})", "",
           f"Score **{summary['score']:.0%}** · source hit rate {summary['source_hit_rate']:.0%} · "
           f"p50 {summary['latency_p50_s']} s · max {summary['latency_max_s']} s · top_k {a.top_k} · {n} questions", "",
@@ -79,8 +80,8 @@ def main() -> int:
     for r in rows:
         md.append(f"| {r['id']} | {'✅' if r['ok'] else '❌'} | {r['seconds']} | {', '.join(r['sources'])} |"
                   + (f" {r.get('answer','').replace('|', '/')} |" if a.mode == "full" else ""))
-    stem.with_suffix(".md").write_text("\n".join(md) + "\n")
-    print("wrote", stem.with_suffix(".md"))
+    md_path.write_text("\n".join(md) + "\n")
+    print("wrote", md_path)
     return 0 if score >= a.min_score else 1
 
 
