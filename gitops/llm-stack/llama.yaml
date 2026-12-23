@@ -41,6 +41,9 @@ spec:
             - "2"
             - --threads
             - "3"
+            # Mild penalty against repetition loops (a 1.5B model once emitted "[3] [3] [3] ..." until max_tokens).
+            - --repeat-penalty
+            - "1.1"
             - --metrics
           env: [ { name: LLAMA_CACHE, value: /models } ]
           ports: [ { name: http, containerPort: 8080 } ]

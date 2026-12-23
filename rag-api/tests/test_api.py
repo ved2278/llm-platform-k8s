@@ -113,3 +113,22 @@ def test_search_returns_parent_table_once(router):
     with client(router) as c:
         hits = c.post("/v1/search", json={"query": "how long?", "top_k": 2}).json()["hits"]
     assert [h["text"] for h in hits] == [table, "runbook step 1"]
+
+
+@pytest.mark.parametrize("bad", ["[1] [2] " + "[3] " * 80, "", "[1]", "the the " * 40])
+def test_degenerate_llm_output_is_replaced(router, bad):
+    router.post("http://tei/embed").mock(return_value=httpx.Response(200, json=[[0.1, 0.2, 0.3]]))
+    router.post("http://qdrant/collections/docs/points/search").mock(return_value=httpx.Response(200, json={"result": [
+        {"score": 0.9, "payload": {"source": "runbook.md", "text": "Alloy ships logs to Loki."}}]}))
+    router.post("http://llm/v1/chat/completions").mock(return_value=httpx.Response(200, json={
+        "choices": [{"message": {"content": bad}}], "usage": {}}))
+    with client(router) as c:
+        body = c.post("/v1/ask", json={"question": "Which tool collects logs?"}).json()
+        assert body["answer"].startswith("I don't know")
+        assert "rag_degenerate_answers_total" in c.get("/metrics").text
+
+
+def test_normal_answer_is_kept(router):
+    from app.main import is_degenerate
+    assert not is_degenerate("Grafana Alloy collects pod logs and ships them to Loki [1].")
+    assert not is_degenerate("It lasted about 2 h 35 min [2].")

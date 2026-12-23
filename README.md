@@ -10,7 +10,7 @@ A self-hosted **LLM and RAG serving platform** on Azure Kubernetes Service, buil
 
 | Component | Purpose | Status |
 |---|---|---|
-| `rag-api/` | FastAPI service: ingest documents, answer questions with sources, Prometheus metrics | ✅ built, 12 tests |
+| `rag-api/` | FastAPI service: ingest documents, answer questions with sources, Prometheus metrics | ✅ built, unit-tested |
 | CI (`.github/workflows/rag-api.yaml`) | pytest → build → Trivy scan → push to GHCR → cosign keyless signing, no stored secrets | ✅ built |
 | llama.cpp server | Qwen2.5 1.5B Instruct (Q4_K_M) on CPU, OpenAI-compatible API, Prometheus metrics | 🧩 manifests ready |
 | LiteLLM | Gateway: one API key, backend switching (CPU today, vLLM on GPU later) | 🧩 manifests ready |
@@ -30,10 +30,13 @@ A self-hosted **LLM and RAG serving platform** on Azure Kubernetes Service, buil
 
 ## Results
 
-| Run | Setup | Fully correct | Latency p50 |
-|---|---|---|---|
-| Baseline | Qwen2.5 1.5B CPU, word chunks, top_k 4 | 0 / 3 | 27 s |
-| Markdown chunking + strict prompt | same model, top_k 3 | **10 / 12 (83%)** | **7.9 s** |
+| Run | Setup | Retrieval | Fully correct | Latency p50 |
+|---|---|---|---|---|
+| Baseline | Qwen2.5 1.5B CPU, word chunks, top_k 4 | not measured | 0 / 3 | 27 s |
+| Markdown chunking + strict prompt | same model, top_k 3 | 10 / 12 (83%) | **10 / 12 (83%)** | **7.9 s** |
+| Small-to-big table retrieval | table rows indexed, parent table returned | **11 / 12 (92%)** | 10 / 12 (83%) | 8.5 s |
+
+Retrieval is also measured on every push by the CI quality gate (real embeddings and Qdrant, no cluster). The remaining failures are one wording gap in retrieval and one repetition loop in generation; both are explained, with the follow-up fixes, in the results log.
 
 Details, failures and the grading fix: [docs/results/2026-12-23-comparison.md](docs/results/2026-12-23-comparison.md)
 

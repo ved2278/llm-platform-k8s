@@ -8,7 +8,7 @@ All runs on AKS `aks-sre`, llm pool 1 × Standard_D4ds_v4 (4 vCPU, 16 GB), llama
 | 2 · markdown (23 Dec, afternoon) | markdown sections (27 chunks) | 3 | strict, ≤3 sentences | 12, automatic | 10 / 12 (83%) | 9 / 12 (75%) as graded; **10 / 12 (83%)** after grader fix* | **7.9 s** / 24.6 s |
 | 3a · table rows (CI) | + one chunk per row for tables > 4 rows, whole table dropped (65 chunks) | 3 | same | 12 | 11 / 12 (92%) | not run | not run |
 | 3b · rows + whole table (CI) | rows **and** the whole table indexed (71 chunks) | 3 | same | 12 | 10 / 12 (83%) | not run | not run |
-| 3c · small-to-big (CI) | rows indexed; a matched row returns its whole table, de-duplicated (65 chunks) | 3 | same | 12 | **11 / 12 (92%)** | next session | next session |
+| 3c · small-to-big (23 Dec, evening) | rows indexed; a matched row returns its whole table, de-duplicated (65 chunks) | 3 | same | 12 | **11 / 12 (92%)** (CI and cluster agree) | 10 / 12 (83%) | 8.5 s / 28.6 s |
 
 \* `runbook-first-step` answered "First, confirm the impact … by checking the burn-rate and any restarts", which is correct. The golden set required the exact phrase "confirm impact"; the extra "the" failed it. Fixed by adding "confirm the impact" as an accepted phrase. Both numbers are kept here so the change is visible.
 
@@ -43,3 +43,18 @@ Also found by the gate: after row chunking the corpus grew from 27 to 65 chunks 
 
 - Chunking along document structure and a stricter prompt took the same model from 0/3 to 10/12 and cut median latency about 3×, mainly by sending fewer, more relevant prompt tokens to a CPU-bound model.
 - With retrieval right, the 1.5B model answers factual questions well; remaining errors were retrieval misses, not generation.
+
+## Run 3c failures (full answers)
+
+| Question | Stage | What happened |
+|---|---|---|
+| node-sizes | retrieval | Correct chunk not retrieved; the model answered **"I don't know."** instead of guessing, which is the intended behaviour |
+| logs-collector | generation | The right table was retrieved, but the model fell into a repetition loop: `[1] [2] [3] [3] [3] …` until the 256-token limit (28.6 s, the slowest question) |
+
+Retrieval improved (83% → 92%) and `gameday-duration` is now answered correctly, but full-answer accuracy stayed at 83% because one retrieval fix was offset by one generation failure.
+
+**Changes after Run 3c (not yet measured on the cluster):**
+- llama.cpp now runs with `--repeat-penalty 1.1`, a mild, standard setting against repetition loops.
+- rag-api detects degenerate output (no real words, or a loop where fewer than 20% of tokens are distinct) and returns "I don't know: the model did not produce a usable answer." instead. Each case is counted in `rag_degenerate_answers_total`, so it shows up in Prometheus rather than reaching users silently.
+
+The guard does not make a wrong answer right; it stops garbage from being presented as an answer. Whether the repeat penalty fixes `logs-collector` will be measured in the next cluster session.

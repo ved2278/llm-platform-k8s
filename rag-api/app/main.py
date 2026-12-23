@@ -1,4 +1,5 @@
 """RAG API: ingest documents, then answer questions grounded in them, with sources."""
+import re
 import time
 from contextlib import asynccontextmanager
 
@@ -25,6 +26,18 @@ LATENCY = Histogram("rag_request_duration_seconds", "End-to-end request latency"
 STAGE = Histogram("rag_stage_duration_seconds", "Latency per pipeline stage", ["stage"],
                   buckets=(0.01, 0.05, 0.1, 0.25, 0.5, 1, 2, 5, 10, 20, 30, 60))
 TOKENS = Counter("rag_llm_tokens_total", "Tokens reported by the LLM", ["kind"])
+DEGENERATE = Counter("rag_degenerate_answers_total", "LLM outputs replaced because they were empty or looping")
+FALLBACK = "I don't know: the model did not produce a usable answer."
+CITATION = re.compile(r"\[\d+\]")
+
+
+def is_degenerate(answer: str) -> bool:
+    """True for output with no real words (e.g. only "[3] [3] [3] ...") or a repetition loop."""
+    words = CITATION.sub(" ", answer).split()
+    if len(words) < 2:
+        return True
+    tokens = answer.split()
+    return len(tokens) >= 30 and len(set(tokens)) / len(tokens) < 0.2
 
 
 class Document(BaseModel):
@@ -155,8 +168,12 @@ def create_app(settings: Settings | None = None, transport: httpx.AsyncBaseTrans
         for kind in ("prompt_tokens", "completion_tokens"):
             if isinstance(usage.get(kind), int):
                 TOKENS.labels(kind.split("_")[0]).inc(usage[kind])
+        answer = out["choices"][0]["message"]["content"] or ""
+        if is_degenerate(answer):
+            DEGENERATE.inc()
+            answer = FALLBACK
         return {
-            "answer": out["choices"][0]["message"]["content"],
+            "answer": answer,
             "sources": [{"n": i + 1, "source": h["payload"]["source"], "score": round(h.get("score", 0.0), 4)} for i, h in enumerate(hits)],
             "usage": usage,
         }
