@@ -45,7 +45,7 @@ def _blocks(lines: list[str]) -> list[str]:
     return blocks
 
 
-TABLE_ROW_SPLIT = 4  # tables with more data rows than this are also indexed one row at a time
+TABLE_ROW_SPLIT = 4  # tables with more data rows than this are indexed one row at a time
 
 
 def _is_table(block: str) -> bool:
@@ -54,7 +54,7 @@ def _is_table(block: str) -> bool:
 
 
 def chunk_markdown(text: str, source: str = "", max_words: int = 220) -> list[dict]:
-    """Returns [{"heading": "A > B", "text": "<source> > A > B\\n<content>"}]."""
+    """Returns [{"heading": "A > B", "text": "<source> > A > B\\n<content>", "parent"?: "<whole table>"}]."""
     sections, path, cur = [], [], []
 
     def flush():
@@ -81,12 +81,15 @@ def chunk_markdown(text: str, source: str = "", max_words: int = 220) -> list[di
                 # Large table: one chunk per row (with the header), so a single fact is retrievable.
                 if pack:
                     out.append(_mk(heading, prefix, pack)); pack, words = [], 0
+                # Small-to-big: each row is indexed on its own (precise matching), and carries the
+                # whole table as its "parent", which is what retrieval returns as context.
                 rows = block.splitlines()
+                parent = _mk(heading, prefix, [block])["text"] if len(block.split()) <= max_words else None
                 for row in rows[2:]:
-                    out.append(_mk(heading, prefix, [rows[0] + "\n" + rows[1] + "\n" + row]))
-                # Keep the whole table too, for questions that need several rows at once.
-                if len(block.split()) <= max_words:
-                    out.append(_mk(heading, prefix, [block]))
+                    c = _mk(heading, prefix, [rows[0] + "\n" + rows[1] + "\n" + row])
+                    if parent:
+                        c["parent"] = parent
+                    out.append(c)
                 continue
             n = len(block.split())
             if n > max_words:  # one huge block: fall back to word windows

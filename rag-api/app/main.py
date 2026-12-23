@@ -79,6 +79,19 @@ def create_app(settings: Settings | None = None, transport: httpx.AsyncBaseTrans
     async def metrics():
         return Response(generate_latest(), media_type=CONTENT_TYPE_LATEST)
 
+    async def retrieve(up: "Upstreams", qvec: list[float], k: int) -> list[dict]:
+        """Search a wider pool, swap table rows for their parent table, drop duplicates, keep k."""
+        hits, seen = [], set()
+        for h in await up.search(qvec, k * 3):
+            text = h["payload"].get("parent") or h["payload"]["text"]
+            if text in seen:
+                continue
+            seen.add(text)
+            hits.append({**h, "payload": {**h["payload"], "text": text}})
+            if len(hits) == k:
+                break
+        return hits
+
     @app.post("/v1/ingest")
     async def ingest(req: IngestRequest, request: Request):
         up: Upstreams = request.app.state.up
@@ -90,7 +103,10 @@ def create_app(settings: Settings | None = None, transport: httpx.AsyncBaseTrans
                 pieces = [{"heading": "", "text": t} for t in chunk_text(doc.text, settings.chunk_words, settings.chunk_overlap)]
             for i, p in enumerate(pieces):
                 chunks.append(p["text"])
-                payloads.append({"source": doc.source, "chunk": i, "heading": p["heading"], "text": p["text"]})
+                payload = {"source": doc.source, "chunk": i, "heading": p["heading"], "text": p["text"]}
+                if p.get("parent"):
+                    payload["parent"] = p["parent"]
+                payloads.append(payload)
         try:
             with STAGE.labels("embed").time():
                 vectors = await up.embed(chunks)
@@ -109,7 +125,7 @@ def create_app(settings: Settings | None = None, transport: httpx.AsyncBaseTrans
             with STAGE.labels("embed").time():
                 qvec = (await up.embed([req.query]))[0]
             with STAGE.labels("retrieve").time():
-                hits = await up.search(qvec, req.top_k or settings.top_k)
+                hits = await retrieve(up, qvec, req.top_k or settings.top_k)
         except httpx.HTTPError as e:
             raise HTTPException(status_code=502, detail=f"upstream error: {type(e).__name__}") from e
         return {"hits": [{"source": h["payload"]["source"], "heading": h["payload"].get("heading", ""),
@@ -123,7 +139,7 @@ def create_app(settings: Settings | None = None, transport: httpx.AsyncBaseTrans
             with STAGE.labels("embed").time():
                 qvec = (await up.embed([req.question]))[0]
             with STAGE.labels("retrieve").time():
-                hits = await up.search(qvec, k)
+                hits = await retrieve(up, qvec, k)
             if not hits:
                 return {"answer": "I don't know: no documents have been ingested yet.", "sources": [], "usage": {}}
             context = "\n\n".join(f"[{i + 1}] ({h['payload']['source']}) {h['payload']['text']}" for i, h in enumerate(hits))

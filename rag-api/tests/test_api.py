@@ -100,3 +100,16 @@ def test_embeddings_are_sent_in_batches_of_32(router):
         r = c.post("/v1/ingest", json={"documents": docs})
     assert r.status_code == 200 and r.json()["chunks"] == 50
     assert sizes == [32, 18]
+
+
+def test_search_returns_parent_table_once(router):
+    table = "pm.md > Impact\n| Measure | Value |\n|---|---|\n| Duration | 2 h 35 min |\n| Burn | 17x |"
+    router.post("http://tei/embed").mock(return_value=httpx.Response(200, json=[[0.1, 0.2]]))
+    router.post("http://qdrant/collections/docs/points/search").mock(return_value=httpx.Response(200, json={"result": [
+        {"score": 0.9, "payload": {"source": "pm.md", "text": "row: Duration", "parent": table}},
+        {"score": 0.8, "payload": {"source": "pm.md", "text": "row: Burn", "parent": table}},
+        {"score": 0.7, "payload": {"source": "rb.md", "text": "runbook step 1"}},
+    ]}))
+    with client(router) as c:
+        hits = c.post("/v1/search", json={"query": "how long?", "top_k": 2}).json()["hits"]
+    assert [h["text"] for h in hits] == [table, "runbook step 1"]
