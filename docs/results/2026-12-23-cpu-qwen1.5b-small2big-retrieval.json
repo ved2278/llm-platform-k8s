@@ -1,0 +1,147 @@
+{
+  "summary": {
+    "label": "cpu-qwen1.5b-small2big",
+    "mode": "retrieval",
+    "top_k": 3,
+    "questions": 12,
+    "score": 0.917,
+    "source_hit_rate": 1.0,
+    "latency_p50_s": 0.03,
+    "latency_max_s": 0.05,
+    "date": "2026-12-23"
+  },
+  "rows": [
+    {
+      "id": "slo-availability",
+      "ok": true,
+      "source_hit": true,
+      "sources": [
+        "README.md",
+        "postmortem.md",
+        "postmortem.md"
+      ],
+      "seconds": 0.03
+    },
+    {
+      "id": "slo-latency",
+      "ok": true,
+      "source_hit": true,
+      "sources": [
+        "README.md",
+        "README.md",
+        "runbook.md"
+      ],
+      "seconds": 0.03
+    },
+    {
+      "id": "runbook-first-step",
+      "ok": true,
+      "source_hit": true,
+      "sources": [
+        "runbook.md",
+        "runbook.md",
+        "postmortem.md"
+      ],
+      "seconds": 0.03
+    },
+    {
+      "id": "runbook-bad-deploy",
+      "ok": true,
+      "source_hit": true,
+      "sources": [
+        "runbook.md",
+        "runbook.md",
+        "runbook.md"
+      ],
+      "seconds": 0.03
+    },
+    {
+      "id": "gameday-duration",
+      "ok": true,
+      "source_hit": true,
+      "sources": [
+        "postmortem.md",
+        "postmortem.md",
+        "postmortem.md"
+      ],
+      "seconds": 0.03
+    },
+    {
+      "id": "gameday-why-long",
+      "ok": true,
+      "source_hit": true,
+      "sources": [
+        "postmortem.md",
+        "postmortem.md",
+        "postmortem.md"
+      ],
+      "seconds": 0.03
+    },
+    {
+      "id": "gameday-burn",
+      "ok": true,
+      "source_hit": true,
+      "sources": [
+        "postmortem.md",
+        "README.md",
+        "postmortem.md"
+      ],
+      "seconds": 0.04
+    },
+    {
+      "id": "gameday-budget",
+      "ok": true,
+      "source_hit": true,
+      "sources": [
+        "postmortem.md",
+        "README.md",
+        "postmortem.md"
+      ],
+      "seconds": 0.03
+    },
+    {
+      "id": "cost-hour",
+      "ok": true,
+      "source_hit": true,
+      "sources": [
+        "README.md",
+        "README.md",
+        "README.md"
+      ],
+      "seconds": 0.03
+    },
+    {
+      "id": "node-sizes",
+      "ok": false,
+      "source_hit": true,
+      "sources": [
+        "README.md",
+        "README.md",
+        "runbook.md"
+      ],
+      "seconds": 0.03
+    },
+    {
+      "id": "logs-collector",
+      "ok": true,
+      "source_hit": true,
+      "sources": [
+        "runbook.md",
+        "runbook.md",
+        "README.md"
+      ],
+      "seconds": 0.03
+    },
+    {
+      "id": "loki-crashloop",
+      "ok": true,
+      "source_hit": true,
+      "sources": [
+        "README.md",
+        "runbook.md",
+        "postmortem.md"
+      ],
+      "seconds": 0.05
+    }
+  ]
+}
