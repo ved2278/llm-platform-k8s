@@ -72,8 +72,9 @@ def test_long_sections_split_under_limit():
 def test_large_tables_are_split_into_rows_with_header():
     md = "# Impact\n\n| Measure | Value |\n|---|---|\n" + "\n".join(f"| m{i} | v{i} |" for i in range(6))
     rows = chunk_markdown(md, "pm.md")
-    assert len(rows) == 6
+    assert len(rows) == 7  # 6 row chunks + the whole table
     assert rows[3]["text"] == "pm.md > Impact\n| Measure | Value |\n|---|---|\n| m3 | v3 |"
+    assert "| m0 | v0 |" in rows[6]["text"] and "| m5 | v5 |" in rows[6]["text"]
 
 
 def test_small_tables_stay_whole():

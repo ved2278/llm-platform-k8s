@@ -84,6 +84,9 @@ def chunk_markdown(text: str, source: str = "", max_words: int = 220) -> list[di
                 rows = block.splitlines()
                 for row in rows[2:]:
                     out.append(_mk(heading, prefix, [rows[0] + "\n" + rows[1] + "\n" + row]))
+                # Keep the whole table too, for questions that need several rows at once.
+                if len(block.split()) <= max_words:
+                    out.append(_mk(heading, prefix, [block]))
                 continue
             n = len(block.split())
             if n > max_words:  # one huge block: fall back to word windows
