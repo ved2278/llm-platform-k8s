@@ -11,6 +11,7 @@ class Settings:
     llm_model: str = field(default_factory=lambda: os.getenv("LLM_MODEL", "chat-default"))
     llm_api_key: str = field(default_factory=lambda: os.getenv("LLM_API_KEY", ""))
     collection: str = field(default_factory=lambda: os.getenv("COLLECTION", "docs"))
+    embed_batch: int = field(default_factory=lambda: int(os.getenv("EMBED_BATCH", "32")))
     top_k: int = field(default_factory=lambda: int(os.getenv("TOP_K", "3")))
     chunker: str = field(default_factory=lambda: os.getenv("CHUNKER", "markdown"))  # markdown | words
     chunk_words: int = field(default_factory=lambda: int(os.getenv("CHUNK_WORDS", "220")))

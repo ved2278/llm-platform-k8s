@@ -82,3 +82,21 @@ def test_search_returns_hits_without_llm(router):
     assert r.status_code == 200
     assert r.json()["hits"][0] == {"source": "README.md", "heading": "SLOs", "score": 0.8, "text": "99.5%"}
     assert not llm.called
+
+
+def test_embeddings_are_sent_in_batches_of_32(router):
+    sizes = []
+
+    def tei(request):
+        n = len(__import__("json").loads(request.content)["inputs"])
+        sizes.append(n)
+        return httpx.Response(413 if n > 32 else 200, json=[[0.1, 0.2]] * n)
+
+    router.post("http://tei/embed").mock(side_effect=tei)
+    router.get("http://qdrant/collections/docs").mock(return_value=httpx.Response(200))
+    router.put("http://qdrant/collections/docs/points?wait=true").mock(return_value=httpx.Response(200, json={}))
+    docs = [{"source": f"d{i}.txt", "text": f"document number {i}"} for i in range(50)]
+    with client(router) as c:
+        r = c.post("/v1/ingest", json={"documents": docs})
+    assert r.status_code == 200 and r.json()["chunks"] == 50
+    assert sizes == [32, 18]

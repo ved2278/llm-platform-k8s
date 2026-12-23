@@ -17,9 +17,14 @@ class Upstreams:
         self.http = http
 
     async def embed(self, texts: list[str]) -> list[list[float]]:
-        r = await self.http.post(f"{self.s.embed_url}/embed", json={"inputs": texts, "truncate": True})
-        r.raise_for_status()
-        return r.json()
+        # TEI rejects requests with more inputs than its max client batch size (32 by default).
+        out: list[list[float]] = []
+        for i in range(0, len(texts), self.s.embed_batch):
+            r = await self.http.post(f"{self.s.embed_url}/embed",
+                                     json={"inputs": texts[i:i + self.s.embed_batch], "truncate": True})
+            r.raise_for_status()
+            out.extend(r.json())
+        return out
 
     async def ensure_collection(self, dim: int) -> None:
         url = f"{self.s.qdrant_url}/collections/{self.s.collection}"
