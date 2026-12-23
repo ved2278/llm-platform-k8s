@@ -4,7 +4,9 @@ kind: ServiceMonitor
 metadata: { name: rag-api }
 spec:
   selector: { matchLabels: { app: rag-api } }
-  endpoints: [ { port: http, path: /metrics, interval: 15s } ]
+  # honorLabels: keep the app's own "endpoint" label (/v1/ask). Without it Prometheus renames it to
+  # exported_endpoint, because the operator adds endpoint=<port name> to every target.
+  endpoints: [ { port: http, path: /metrics, interval: 15s, honorLabels: true } ]
 ---
 apiVersion: monitoring.coreos.com/v1
 kind: ServiceMonitor
