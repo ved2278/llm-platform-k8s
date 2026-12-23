@@ -1,0 +1,183 @@
+{
+  "summary": {
+    "label": "cpu-qwen1.5b-md",
+    "mode": "full",
+    "top_k": 3,
+    "questions": 12,
+    "score": 0.75,
+    "source_hit_rate": 0.917,
+    "latency_p50_s": 7.92,
+    "latency_max_s": 24.62,
+    "date": "2026-12-23"
+  },
+  "rows": [
+    {
+      "id": "slo-availability",
+      "ok": true,
+      "source_hit": true,
+      "sources": [
+        "README.md",
+        "postmortem.md",
+        "postmortem.md"
+      ],
+      "seconds": 12.83,
+      "prompt_tokens": 640,
+      "completion_tokens": 40,
+      "answer": "The availability SLO for podinfo is 99.5% of requests are non-5xx. The error budget for the availability SLO is 0.5% of requests."
+    },
+    {
+      "id": "slo-latency",
+      "ok": true,
+      "source_hit": true,
+      "sources": [
+        "README.md",
+        "runbook.md",
+        "postmortem.md"
+      ],
+      "seconds": 5.0,
+      "prompt_tokens": 582,
+      "completion_tokens": 24,
+      "answer": "The latency SLO for podinfo is 99% of requests finish in < 250 ms."
+    },
+    {
+      "id": "runbook-first-step",
+      "ok": false,
+      "source_hit": true,
+      "sources": [
+        "runbook.md",
+        "runbook.md",
+        "postmortem.md"
+      ],
+      "seconds": 7.54,
+      "prompt_tokens": 426,
+      "completion_tokens": 30,
+      "answer": "First, confirm the impact of the PodinfoAvailabilityBudgetFastBurn alert by checking the burn-rate and any restarts in the Podinfo service."
+    },
+    {
+      "id": "runbook-bad-deploy",
+      "ok": true,
+      "source_hit": true,
+      "sources": [
+        "runbook.md",
+        "runbook.md",
+        "runbook.md"
+      ],
+      "seconds": 8.1,
+      "prompt_tokens": 353,
+      "completion_tokens": 54,
+      "answer": "To mitigate a bad deploy, you should `git revert <sha>` and push the changes, and then roll back the Argo CD deployment. Additionally, you can increase the `replicaCount` in the `podinfo.yaml` file to raise the capacity."
+    },
+    {
+      "id": "gameday-duration",
+      "ok": false,
+      "source_hit": true,
+      "sources": [
+        "postmortem.md",
+        "postmortem.md",
+        "postmortem.md"
+      ],
+      "seconds": 7.74,
+      "prompt_tokens": 536,
+      "completion_tokens": 12,
+      "answer": "The game-day fault lasted for 40 minutes."
+    },
+    {
+      "id": "gameday-why-long",
+      "ok": true,
+      "source_hit": true,
+      "sources": [
+        "postmortem.md",
+        "postmortem.md",
+        "postmortem.md"
+      ],
+      "seconds": 7.66,
+      "prompt_tokens": 543,
+      "completion_tokens": 13,
+      "answer": "Alertmanager had no route, so the alert fired silently."
+    },
+    {
+      "id": "gameday-burn",
+      "ok": true,
+      "source_hit": true,
+      "sources": [
+        "postmortem.md",
+        "postmortem.md",
+        "README.md"
+      ],
+      "seconds": 6.55,
+      "prompt_tokens": 525,
+      "completion_tokens": 29,
+      "answer": "The burn rate measured during the game-day incident was 17.24\u00d7 against a 14.4\u00d7 page threshold."
+    },
+    {
+      "id": "gameday-budget",
+      "ok": true,
+      "source_hit": true,
+      "sources": [
+        "README.md",
+        "postmortem.md",
+        "postmortem.md"
+      ],
+      "seconds": 7.73,
+      "prompt_tokens": 801,
+      "completion_tokens": 16,
+      "answer": "The 30-day error budget consumed was approximately 6.5%."
+    },
+    {
+      "id": "cost-hour",
+      "ok": true,
+      "source_hit": true,
+      "sources": [
+        "README.md",
+        "README.md",
+        "README.md"
+      ],
+      "seconds": 10.77,
+      "prompt_tokens": 725,
+      "completion_tokens": 15,
+      "answer": "The cluster costs approximately \u20b937/hour while it is running."
+    },
+    {
+      "id": "node-sizes",
+      "ok": true,
+      "source_hit": true,
+      "sources": [
+        "README.md",
+        "README.md",
+        "runbook.md"
+      ],
+      "seconds": 10.17,
+      "prompt_tokens": 593,
+      "completion_tokens": 32,
+      "answer": "The system node pool uses the Standard_D2ds_v4 VM size, and the apps node pool uses the Standard_D4ds_v4 VM size."
+    },
+    {
+      "id": "logs-collector",
+      "ok": false,
+      "source_hit": false,
+      "sources": [
+        "runbook.md",
+        "runbook.md",
+        "postmortem.md"
+      ],
+      "seconds": 24.62,
+      "prompt_tokens": 462,
+      "completion_tokens": 256,
+      "answer": "[1] [2] [3] [1] [2] [3] [1] [2] [3] [1] [2] [3] [1] [2] [3] [1] [2] [3] [1] [2] [3] [1] [2] [3] [1] [2] [3] [1] [2] [3] [1] [2] [3] [1] [2] [3] [1] [2] [3] [1] [2] [3] [1] [2] [3] [1] [2] [3] [1] [2] [3] [1] [2] [3] [1] [2] [3] [1] [2] [3] [1] [2] [3] [1] [2] [3] [1] [2] [3] [1] [2] [3] [1] [2] [3] "
+    },
+    {
+      "id": "loki-crashloop",
+      "ok": true,
+      "source_hit": true,
+      "sources": [
+        "README.md",
+        "postmortem.md",
+        "postmortem.md"
+      ],
+      "seconds": 16.98,
+      "prompt_tokens": 884,
+      "completion_tokens": 59,
+      "answer": "Loki was in CrashLoopBackOff because it mounted no writable data path and exited on start when persistence was disabled. It was fixed by mounting an `emptyDir` at `/var/loki` and shipping it as a Git commit, which was rolled out by Argo CD."
+    }
+  ]
+}
