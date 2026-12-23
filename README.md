@@ -1,5 +1,7 @@
 # llm-platform-k8s
 
+[![rag-api](https://github.com/ved2278/llm-platform-k8s/actions/workflows/rag-api.yaml/badge.svg)](https://github.com/ved2278/llm-platform-k8s/actions/workflows/rag-api.yaml) [![rag-quality](https://github.com/ved2278/llm-platform-k8s/actions/workflows/rag-quality.yaml/badge.svg)](https://github.com/ved2278/llm-platform-k8s/actions/workflows/rag-quality.yaml) [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+
 A self-hosted **LLM and RAG (retrieval-augmented generation) platform** on Azure Kubernetes Service. It answers questions about real operations documents, with sources, and every change to retrieval and answer quality is **measured**, not guessed.
 
 It runs on the same GitOps and SRE foundation as [aks-sre-platform](https://github.com/ved2278/aks-sre-platform): the same cluster, Argo CD, Prometheus and Grafana.
