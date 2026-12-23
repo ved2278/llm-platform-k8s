@@ -23,10 +23,10 @@ images:
     digest: sha256:65757d88b73e0a897d63716e4069116e90789b3dd7524dab420133f175e3718f
   - name: ghcr.io/ggml-org/llama.cpp
     newTag: "server"
-    digest: sha256:717b514ae769fce39288dcc6eec8f19314d19e8339020881beae7fce03e6928e
+    digest: sha256:f023d5250214d4f28efa3edba6d095d8fe60cd8717d18f195135bf51827c4170
   - name: ghcr.io/berriai/litellm
     newTag: "main-stable"
     digest: sha256:985c86adab944dc7d8dc88ff8a1b8d325c221b196c965ab1747f29eb5a33fc07
   - name: ghcr.io/ved2278/rag-api
-    newTag: "sha-8b3aba6e46801cfa18593f3be3f92769ddcb03b4"
-    digest: sha256:6c11b688fb464ca2636f5775cf6af1d41b92d7efdc8b994fe54d133fffa38392
+    newTag: "sha-2f7ae7061be2fe0d34ee955efbe6c5be1fb6a27b"
+    digest: sha256:6e9b71ba91de5fd09fcc36c7d7f2bde984ccd4a6f0c813ed106b316799baa9e0
