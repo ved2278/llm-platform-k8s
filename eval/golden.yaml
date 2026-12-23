@@ -1,0 +1,57 @@
+# Golden set: questions about the aks-sre-platform docs, with the facts a correct answer must contain.
+# must_include: list of groups; every group must match (any one alternative per group, case-insensitive).
+# sources: at least one retrieved chunk must come from one of these documents.
+docs:
+  README.md: https://raw.githubusercontent.com/ved2278/aks-sre-platform/main/README.md
+  runbook.md: https://raw.githubusercontent.com/ved2278/aks-sre-platform/main/docs/runbooks/podinfo-availability.md
+  postmortem.md: https://raw.githubusercontent.com/ved2278/aks-sre-platform/main/docs/postmortems/2026-12-22-podinfo-error-budget-burn.md
+
+questions:
+  - id: slo-availability
+    q: What is the availability SLO for podinfo and what is its error budget?
+    must_include: [["99.5"], ["0.5%", "0.5 %", "0.5 percent"]]
+    sources: [README.md, runbook.md]
+  - id: slo-latency
+    q: What is the latency SLO for podinfo?
+    must_include: [["250"], ["99%", "99 %", "99 percent"]]
+    sources: [README.md, runbook.md]
+  - id: runbook-first-step
+    q: What should I do first when PodinfoAvailabilityBudgetFastBurn fires?
+    must_include: [["confirm impact", "slos & error budget", "which window is burning"]]
+    sources: [runbook.md]
+  - id: runbook-bad-deploy
+    q: How do I mitigate a bad deploy according to the runbook?
+    must_include: [["git revert", "revert"]]
+    sources: [runbook.md]
+  - id: gameday-duration
+    q: How long did the game-day fault stay active?
+    must_include: [["2 h 35", "2 hours 35", "2.5 hours", "155 min", "2 hours and 35"]]
+    sources: [postmortem.md]
+  - id: gameday-why-long
+    q: Why did nobody get notified when the alert fired during the game day?
+    must_include: [["receiver", "notification route", "no route"]]
+    sources: [postmortem.md]
+  - id: gameday-burn
+    q: What burn rate was measured during the game-day incident?
+    must_include: [["17.24", "17.2"]]
+    sources: [postmortem.md, README.md]
+  - id: gameday-budget
+    q: How much of the 30-day error budget did the game day consume?
+    must_include: [["6.5"]]
+    sources: [postmortem.md]
+  - id: cost-hour
+    q: How much does the cluster cost per hour while it is running?
+    must_include: [["37"]]
+    sources: [README.md]
+  - id: node-sizes
+    q: Which VM sizes are used for the system and apps node pools?
+    must_include: [["D2ds_v4", "D2ds v4"], ["D4ds_v4", "D4ds v4"]]
+    sources: [README.md]
+  - id: logs-collector
+    q: Which tool collects pod logs and where are they stored?
+    must_include: [["alloy"], ["loki"]]
+    sources: [README.md]
+  - id: loki-crashloop
+    q: Why was Loki in CrashLoopBackOff and how was it fixed?
+    must_include: [["/var/loki", "writable", "emptydir"]]
+    sources: [README.md]

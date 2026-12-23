@@ -7,14 +7,16 @@ from fastapi import FastAPI, HTTPException, Request, Response
 from prometheus_client import CONTENT_TYPE_LATEST, Counter, Histogram, generate_latest
 from pydantic import BaseModel, Field
 
-from .chunking import chunk_text
+from .chunking import chunk_markdown, chunk_text
 from .clients import Upstreams
 from .config import Settings
 
 SYSTEM_PROMPT = (
-    "You answer questions using only the provided context. "
+    "Answer the question using only the numbered context. "
+    "Be specific: copy exact numbers, names, commands and step titles from the context. "
+    "Answer in at most 3 sentences. "
     "If the context does not contain the answer, say you don't know. "
-    "Cite sources as [1], [2] matching the context numbers."
+    "Cite the context you used as [1], [2]."
 )
 
 REQUESTS = Counter("rag_requests_total", "API requests", ["endpoint", "status"])
@@ -32,6 +34,11 @@ class Document(BaseModel):
 
 class IngestRequest(BaseModel):
     documents: list[Document] = Field(min_length=1, max_length=50)
+
+
+class SearchRequest(BaseModel):
+    query: str = Field(min_length=3, max_length=2000)
+    top_k: int | None = Field(default=None, ge=1, le=10)
 
 
 class AskRequest(BaseModel):
@@ -77,9 +84,13 @@ def create_app(settings: Settings | None = None, transport: httpx.AsyncBaseTrans
         up: Upstreams = request.app.state.up
         chunks, payloads = [], []
         for doc in req.documents:
-            for i, c in enumerate(chunk_text(doc.text, settings.chunk_words, settings.chunk_overlap)):
-                chunks.append(c)
-                payloads.append({"source": doc.source, "chunk": i, "text": c})
+            if settings.chunker == "markdown" and doc.source.lower().endswith((".md", ".markdown")):
+                pieces = chunk_markdown(doc.text, doc.source, settings.chunk_words)
+            else:
+                pieces = [{"heading": "", "text": t} for t in chunk_text(doc.text, settings.chunk_words, settings.chunk_overlap)]
+            for i, p in enumerate(pieces):
+                chunks.append(p["text"])
+                payloads.append({"source": doc.source, "chunk": i, "heading": p["heading"], "text": p["text"]})
         try:
             with STAGE.labels("embed").time():
                 vectors = await up.embed(chunks)
@@ -89,6 +100,20 @@ def create_app(settings: Settings | None = None, transport: httpx.AsyncBaseTrans
         except httpx.HTTPError as e:
             raise HTTPException(status_code=502, detail=f"upstream error: {type(e).__name__}") from e
         return {"documents": len(req.documents), "chunks": len(chunks)}
+
+    @app.post("/v1/search")
+    async def search(req: SearchRequest, request: Request):
+        """Retrieval only, no LLM: used by the evaluation and the CI quality gate."""
+        up: Upstreams = request.app.state.up
+        try:
+            with STAGE.labels("embed").time():
+                qvec = (await up.embed([req.query]))[0]
+            with STAGE.labels("retrieve").time():
+                hits = await up.search(qvec, req.top_k or settings.top_k)
+        except httpx.HTTPError as e:
+            raise HTTPException(status_code=502, detail=f"upstream error: {type(e).__name__}") from e
+        return {"hits": [{"source": h["payload"]["source"], "heading": h["payload"].get("heading", ""),
+                          "score": round(h.get("score", 0.0), 4), "text": h["payload"]["text"]} for h in hits]}
 
     @app.post("/v1/ask")
     async def ask(req: AskRequest, request: Request):

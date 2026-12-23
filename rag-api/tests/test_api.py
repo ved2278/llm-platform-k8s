@@ -70,3 +70,15 @@ def test_upstream_failure_is_502(router):
 def test_input_validation(router):
     with client(router) as c:
         assert c.post("/v1/ask", json={"question": "x"}).status_code == 422
+
+
+def test_search_returns_hits_without_llm(router):
+    router.post("http://tei/embed").mock(return_value=httpx.Response(200, json=[[0.1, 0.2]]))
+    router.post("http://qdrant/collections/docs/points/search").mock(return_value=httpx.Response(200, json={"result": [
+        {"score": 0.8, "payload": {"source": "README.md", "heading": "SLOs", "text": "99.5%"}}]}))
+    llm = router.post("http://llm/v1/chat/completions")
+    with client(router) as c:
+        r = c.post("/v1/search", json={"query": "what is the slo?"})
+    assert r.status_code == 200
+    assert r.json()["hits"][0] == {"source": "README.md", "heading": "SLOs", "score": 0.8, "text": "99.5%"}
+    assert not llm.called

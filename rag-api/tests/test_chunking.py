@@ -22,3 +22,48 @@ def test_chunks_overlap_and_cover_everything():
 def test_invalid_arguments(size, overlap):
     with pytest.raises(ValueError):
         chunk_text("a b c", size=size, overlap=overlap)
+
+
+from app.chunking import chunk_markdown
+
+MD = """# Runbook
+
+## 1. Confirm impact (2 min)
+- Grafana dashboard: which window is burning?
+- kubectl -n demo get pods
+
+## 2. Costs
+
+| Item | Price |
+|---|---|
+| Node | 22.67 |
+| LB | 3 |
+
+```bash
+echo one
+
+echo two
+```
+"""
+
+
+def test_markdown_chunks_carry_source_and_heading():
+    chunks = chunk_markdown(MD, "runbook.md")
+    first = chunks[0]
+    assert first["heading"] == "Runbook > 1. Confirm impact (2 min)"
+    assert first["text"].startswith("runbook.md > Runbook > 1. Confirm impact (2 min)\n")
+    assert "kubectl -n demo get pods" in first["text"]
+
+
+def test_tables_and_code_blocks_stay_whole():
+    costs = [c for c in chunk_markdown(MD, "r.md") if c["heading"].endswith("2. Costs")]
+    assert len(costs) == 1
+    assert "| Node | 22.67 |" in costs[0]["text"] and "| LB | 3 |" in costs[0]["text"]
+    assert "echo one\n\necho two" in costs[0]["text"]
+
+
+def test_long_sections_split_under_limit():
+    text = "# Big\n\n" + "\n\n".join(" ".join(["w"] * 50) for _ in range(10))
+    chunks = chunk_markdown(text, "big.md", max_words=120)
+    assert len(chunks) >= 4
+    assert all(len(c["text"].split()) <= 120 + 5 for c in chunks)

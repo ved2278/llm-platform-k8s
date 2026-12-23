@@ -16,8 +16,9 @@ A self-hosted **LLM and RAG serving platform** on Azure Kubernetes Service, buil
 | LiteLLM | Gateway: one API key, backend switching (CPU today, vLLM on GPU later) | 🧩 manifests ready |
 | TEI | Embeddings on CPU (BAAI/bge-small-en-v1.5) | 🧩 manifests ready |
 | Qdrant | Vector database | 🧩 manifests ready |
+| RAG evaluation | 12-question golden set, retrieval and full-answer scoring (`eval/`) | ✅ built |
+| CI quality gate | Real TEI + Qdrant in GitHub Actions; fails below 75% retrieval hit rate | ✅ built |
 | LLM SLOs | Latency and error-rate SLOs on the existing Prometheus/Grafana | ⏳ planned |
-| RAG evaluation gate | Answer-quality checks in CI | ⏳ planned |
 | vLLM on GPU | Same gateway, GPU backend | ⏳ planned (needs paid GPU quota) |
 
 ## How it runs
@@ -26,6 +27,13 @@ A self-hosted **LLM and RAG serving platform** on Azure Kubernetes Service, buil
 - Runs on an optional, tainted **llm node pool** (`TF_VAR_enable_llm_pool=true`), falling back to the apps pool.
 - Every image is pinned by **digest** (`scripts/pin-images.sh`); the gateway key is a Kubernetes Secret created at session start (`scripts/llm-secret.sh`), never stored in Git.
 - `scripts/demo.sh` ingests the platform's own README, runbook and postmortem, then asks questions about them.
+
+## Results
+
+| Run | Setup | Score | Latency |
+|---|---|---|---|
+| [Baseline, 23 Dec](docs/results/2026-12-23-baseline-cpu-qwen1.5b-full.md) | Qwen2.5 1.5B CPU, word chunks, top_k 4 | 0 / 3 fully correct | 23–29 s |
+| Next | Markdown chunking, top_k 3, stricter prompt | to be measured | to be measured |
 
 ## RAG API
 

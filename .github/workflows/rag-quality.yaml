@@ -1,0 +1,55 @@
+# Quality gate: real embeddings (TEI) + real vector search (Qdrant) + our rag-api, scored against
+# eval/golden.yaml in retrieval mode (no LLM needed, so it runs free on GitHub's runners).
+# Images are the same digests the cluster runs (gitops/llm-stack/kustomization.yaml).
+name: rag-quality
+
+on:
+  pull_request:
+    paths: ["rag-api/**", "eval/**", ".github/workflows/rag-quality.yaml"]
+  push:
+    branches: [main]
+    paths: ["rag-api/**", "eval/**", ".github/workflows/rag-quality.yaml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  retrieval-eval:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      qdrant:
+        image: qdrant/qdrant:v1.21.0@sha256:2cbc4543e574deb7df55e41eea0acfe577765ed5c3eebd850e9b6000466aeb23
+        ports: ["6333:6333"]
+      tei:
+        image: ghcr.io/huggingface/text-embeddings-inference:cpu-1.10@sha256:65757d88b73e0a897d63716e4069116e90789b3dd7524dab420133f175e3718f
+        env:
+          MODEL_ID: BAAI/bge-small-en-v1.5
+        ports: ["8080:80"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - run: pip install -r rag-api/requirements.txt -r eval/requirements.txt
+
+      - name: Wait for TEI to download the model
+        run: for i in $(seq 1 60); do curl -sf localhost:8080/health && exit 0; sleep 5; done; exit 1
+
+      - name: Start rag-api
+        working-directory: rag-api
+        env:
+          EMBED_URL: http://localhost:8080
+          QDRANT_URL: http://localhost:6333
+        run: |
+          nohup uvicorn app.main:app --port 8081 > /tmp/rag-api.log 2>&1 &
+          for i in $(seq 1 30); do curl -sf localhost:8081/healthz && exit 0; sleep 1; done
+          cat /tmp/rag-api.log; exit 1
+
+      - name: Retrieval eval (gate at 75%)
+        run: python eval/run_eval.py --mode retrieval --ingest --label ci --min-score 0.75 --out /tmp/results
+
+      - name: Publish results
+        if: always()
+        run: cat /tmp/results/*.md >> "$GITHUB_STEP_SUMMARY" || true

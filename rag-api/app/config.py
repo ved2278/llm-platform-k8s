@@ -11,8 +11,9 @@ class Settings:
     llm_model: str = field(default_factory=lambda: os.getenv("LLM_MODEL", "chat-default"))
     llm_api_key: str = field(default_factory=lambda: os.getenv("LLM_API_KEY", ""))
     collection: str = field(default_factory=lambda: os.getenv("COLLECTION", "docs"))
-    top_k: int = field(default_factory=lambda: int(os.getenv("TOP_K", "4")))
-    chunk_words: int = field(default_factory=lambda: int(os.getenv("CHUNK_WORDS", "180")))
+    top_k: int = field(default_factory=lambda: int(os.getenv("TOP_K", "3")))
+    chunker: str = field(default_factory=lambda: os.getenv("CHUNKER", "markdown"))  # markdown | words
+    chunk_words: int = field(default_factory=lambda: int(os.getenv("CHUNK_WORDS", "220")))
     chunk_overlap: int = field(default_factory=lambda: int(os.getenv("CHUNK_OVERLAP", "30")))
     max_tokens: int = field(default_factory=lambda: int(os.getenv("MAX_TOKENS", "256")))
     timeout_s: float = field(default_factory=lambda: float(os.getenv("UPSTREAM_TIMEOUT_S", "60")))
