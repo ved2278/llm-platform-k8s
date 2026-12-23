@@ -1,6 +1,6 @@
 # llm-platform-k8s
 
-[![rag-api](https://github.com/ved2278/llm-platform-k8s/actions/workflows/rag-api.yaml/badge.svg)](https://github.com/ved2278/llm-platform-k8s/actions/workflows/rag-api.yaml) [![rag-quality](https://github.com/ved2278/llm-platform-k8s/actions/workflows/rag-quality.yaml/badge.svg)](https://github.com/ved2278/llm-platform-k8s/actions/workflows/rag-quality.yaml) [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![rag-api](https://github.com/ved2278/llm-platform-k8s/actions/workflows/rag-api.yaml/badge.svg)](https://github.com/ved2278/llm-platform-k8s/actions/workflows/rag-api.yaml) [![manifests](https://github.com/ved2278/llm-platform-k8s/actions/workflows/manifests.yaml/badge.svg)](https://github.com/ved2278/llm-platform-k8s/actions/workflows/manifests.yaml) [![rag-quality](https://github.com/ved2278/llm-platform-k8s/actions/workflows/rag-quality.yaml/badge.svg)](https://github.com/ved2278/llm-platform-k8s/actions/workflows/rag-quality.yaml) [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
 A self-hosted **LLM and RAG (retrieval-augmented generation) platform** on Azure Kubernetes Service. It answers questions about real operations documents, with sources, and every change to retrieval and answer quality is **measured**, not guessed.
 
@@ -8,7 +8,7 @@ It runs on the same GitOps and SRE foundation as [aks-sre-platform](https://gith
 
 **Design: CPU-first, GPU-ready.** The free-trial subscription has no GPU quota, so the model runs quantised on CPU. Every client talks to an OpenAI-compatible gateway (LiteLLM), so a GPU backend (vLLM) can be added later as a configuration change, not a rewrite.
 
-> **Status (Dec 2026):** deployed and measured on AKS. The RAG pipeline, secure CI, an automatic quality gate and four measured improvement rounds are done. LLM SLOs and GPU serving are planned, not built.
+> **Status (Dec 2026):** deployed and measured on AKS. The RAG pipeline, secure CI, an automatic quality gate and four measured improvement rounds are done. SLOs with burn-rate alerts and a Grafana dashboard are built and unit-tested; GPU serving is planned.
 
 ## Results at a glance
 
@@ -57,7 +57,8 @@ Everything runs in namespace `llm` on an optional, tainted **llm node pool** (1 
 | Secure CI (`rag-api.yaml`) | pytest → build → Trivy → push to GHCR with SBOM and provenance → cosign keyless signing | ✅ built |
 | Quality gate (`rag-quality.yaml`) | Real TEI + Qdrant on a GitHub runner; fails if retrieval drops below 75% | ✅ built |
 | Evaluation (`eval/`) | Retrieval and full-answer scoring; results written to `docs/results/` | ✅ built |
-| LLM SLOs | Latency and error-rate SLOs with burn-rate alerts | ⏳ planned |
+| SLOs + dashboard | `/v1/ask`: 99% non-5xx and 95% within 20 s, multi-window burn-rate alerts (critical → Discord via aks-sre-platform), Grafana dashboard; alerts covered by promtool unit tests | ✅ built, unit-tested (not yet seen firing live) |
+| Manifests CI (`manifests.yaml`) | Kustomize render, promtool check + alert unit tests, dashboard JSON check | ✅ built |
 | vLLM on GPU | Second backend behind the same gateway | ⏳ planned (needs GPU quota) |
 
 ## How the RAG pipeline works
@@ -100,6 +101,16 @@ rag-api exposes `/metrics`, scraped by a ServiceMonitor (llama.cpp metrics are s
 | `rag_llm_tokens_total{kind}` | Prompt and completion tokens |
 | `rag_degenerate_answers_total` | Model outputs replaced by the guard |
 
+### SLOs and alerts (`gitops/llm-stack/slo-rules.yaml`)
+
+| SLO / signal | Target | Alerts |
+|---|---|---|
+| Availability of `POST /v1/ask` | 99% non-5xx (30-day budget 1%) | Fast burn 14.4× (1h + 5m) and medium burn 6× (6h + 30m): **critical** |
+| Latency of `POST /v1/ask` | 95% within 20 s (budget 5%) | Fast burn 14.4×: **critical**; slow burn 6×: warning |
+| Answers replaced by the guard | under 5% per hour | warning (a quality signal, not an SLO) |
+
+Targets fit a 1.5B model on 3 CPU threads (run 4: p50 9.7 s, max 13.1 s). Critical alerts carry an `slo` label, so the aks-sre-platform Alertmanager sends them to Discord. Each alert has a promtool unit test (`gitops/tests/rag-api-slo-test.yaml`) that feeds synthetic traffic, such as 30% upstream errors or every answer over 20 s, and checks that the right alert fires with the right labels. The dashboard **RAG API · SLOs, latency and quality** shows SLO status, latency percentiles, per-stage latency, traffic and tokens.
+
 ## RAG API
 
 | Endpoint | What it does |
@@ -139,8 +150,9 @@ cd rag-api && pip install -r requirements-dev.txt && pytest -q
 ## Roadmap
 
 - [x] Measure the repeat-penalty change on the cluster (run 4: 11/12, max latency 13.1 s)
-- [ ] LLM SLOs (latency, error rate) with burn-rate alerts on the existing Prometheus
-- [ ] Grafana dashboard for the RAG stage metrics
+- [x] SLOs (latency, error rate) with burn-rate alerts, unit-tested with promtool
+- [x] Grafana dashboard for SLOs and RAG stage metrics
+- [ ] See the SLO alerts and dashboard live on the cluster
 - [ ] vLLM backend on GPU behind the same LiteLLM gateway, when GPU quota is available
 
 ---

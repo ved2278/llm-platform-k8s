@@ -1,0 +1,27 @@
+# Validates the GitOps manifests on every push: Kustomize renders, alert rules pass promtool,
+# alert unit tests pass, and dashboards are valid JSON. Free: no cluster needed.
+name: manifests
+
+on:
+  push:
+    branches: [main]
+    paths: ["gitops/**", ".github/workflows/manifests.yaml", ".github/scripts/**"]
+  pull_request:
+    paths: ["gitops/**", ".github/workflows/manifests.yaml", ".github/scripts/**"]
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Kustomize renders
+        run: kubectl kustomize gitops/llm-stack > /tmp/rendered.yaml && grep -c '^kind:' /tmp/rendered.yaml
+      - name: Extract alert rules, check dashboards
+        run: python3 .github/scripts/extract_rules.py < /tmp/rendered.yaml
+      - name: promtool check rules + unit tests
+        run: |
+          docker run --rm -v /tmp/rules:/tmp/rules -v "$PWD":/w -w /w --entrypoint promtool prom/prometheus:v3.0.1 check rules /tmp/rules/rag-api-slo.yaml
+          docker run --rm -v /tmp/rules:/tmp/rules -v "$PWD":/w -w /w --entrypoint promtool prom/prometheus:v3.0.1 test rules gitops/tests/rag-api-slo-test.yaml
