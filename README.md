@@ -155,7 +155,7 @@ cd rag-api && pip install -r requirements-dev.txt && pytest -q
 - [x] Grafana dashboard for SLOs and RAG stage metrics
 - [x] SLO alerts verified live: network partition to the gateway fired both fast-burn alerts ([postmortem](docs/postmortems/2026-12-24-llm-gateway-partition.md))
 - [x] Metric label renamed `endpoint` → `route`; 5 s upstream connect timeout (fail fast); [runbook](docs/runbooks/rag-api-slo.md) linked from every alert (postmortem actions 2, 4, 5)
-- [ ] Re-run the gateway game day to confirm fail-fast: errors in ~5 s instead of 60 s
+- [x] Re-ran the gateway game day: 117 errors, 100% returned in under 10 s (was 60 s), availability alert only ([postmortem](docs/postmortems/2026-12-24-llm-gateway-partition.md))
 - [ ] vLLM backend on GPU behind the same LiteLLM gateway, when GPU quota is available
 
 ---

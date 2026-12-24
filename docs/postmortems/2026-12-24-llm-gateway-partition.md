@@ -63,9 +63,25 @@ Synthetic traffic only (6 parallel clients for 7 minutes per run; no real users)
 | 1 | Keep the app's `endpoint` label: `honorLabels: true` on the rag-api ServiceMonitor | Fix | **Done** (`3c22c89`), then replaced by action 2 |
 | 2 | Rename the metric label to `route`, so it can never clash with target labels, and drop `honorLabels` | Prevent | **Done**: label is the matched route template (bounded values) |
 | 3 | Before trusting new SLO rules, query the recorded ratio on live data (`max_over_time(...)`), not just unit tests | Process | **Done** (in this write-up and the README) |
-| 4 | Fail fast: a short connect timeout (e.g. 5 s) to upstreams, keeping 60 s for generation | Prevent | **Done** in code and unit tests (5 s connect, 60 s read); not yet re-tested live |
+| 4 | Fail fast: a short connect timeout (e.g. 5 s) to upstreams, keeping 60 s for generation | Prevent | **Done, verified live** (re-run below): every error returned in under 10 s instead of 60 s |
 | 5 | Runbook for the `RagAsk*` alerts, linked from each alert | Respond | **Done**: [docs/runbooks/rag-api-slo.md](../runbooks/rag-api-slo.md), `runbook_url` on all 5 alerts |
 | 6 | Record alert state changes with timestamps (shared with aks-sre-platform action 3) | Detect | Open |
+
+## Re-run after the fixes (24 Dec, ≈ 06:00–06:20 IST)
+
+Same fault (NetworkPolicy blocking LiteLLM), with the new rag-api image (`route` label, 5 s connect timeout).
+
+| Measure | First game day | Re-run |
+|---|---|---|
+| Time to a 502 | 60 s (upstream timeout) | under 10 s for **100%** of requests |
+| Failed requests recorded | 24 (first run) | 117 |
+| Alerts fired | availability **and** latency fast burn | **availability only** |
+| Discord notifications | 4 | 1 |
+| Pods restarted | 0 | 0 |
+
+- Failing fast changed what the outage looks like: errors still burn the availability budget, but answers no longer wait a minute, so the latency SLO is untouched and on-call gets one clear signal instead of two.
+- The new `route` label was scraped and matched by the rules with no `honorLabels` workaround.
+- Two notes on the test itself: the first probe returned 200 in 0.05 s because the fresh cluster had no documents, so rag-api answered "I don't know" without calling the model (ingest first); and the `kubectl port-forward` used for load dropped partway, so later requests never reached the cluster. The recorded 117 errors are from before it dropped.
 
 ## Lessons
 
