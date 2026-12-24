@@ -45,6 +45,8 @@ spec:
           image: ghcr.io/berriai/litellm
           args: ["--config", "/etc/litellm/config.yaml", "--port", "4000"]
           env:
+            # Use the bundled model price list instead of downloading it at start-up: LiteLLM has no internet egress.
+            - { name: LITELLM_LOCAL_MODEL_COST_MAP, value: "True" }
             - name: LITELLM_MASTER_KEY
               valueFrom: { secretKeyRef: { name: litellm-master-key, key: key } }
           ports: [ { name: http, containerPort: 4000 } ]

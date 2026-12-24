@@ -16,6 +16,7 @@ resources:
   - servicemonitors.yaml
   - slo-rules.yaml
   - slo-dashboard.yaml
+  - networkpolicies.yaml
 images:
   - name: qdrant/qdrant
     newTag: "v1.21.0"

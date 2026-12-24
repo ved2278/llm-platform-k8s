@@ -1,0 +1,97 @@
+# Zero-trust networking for the llm namespace (Cilium enforces Kubernetes NetworkPolicy).
+# Default: deny all traffic in and out. Then allow only the paths the RAG request actually uses:
+#   rag-api -> tei:80, qdrant:6333, litellm:4000 ; litellm -> llama:8080
+#   Prometheus (namespace observability) -> rag-api:8080, llama:8080 (metrics)
+#   tei and llama -> internet :443 (model download from Hugging Face at start-up)
+#   every pod -> kube-dns :53
+# kubectl port-forward and kubelet probes come from the node, which Cilium allows by default.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: default-deny-all }
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: allow-dns }
+spec:
+  podSelector: {}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: kube-system } }
+          podSelector: { matchLabels: { k8s-app: kube-dns } }
+      ports: [ { protocol: UDP, port: 53 }, { protocol: TCP, port: 53 } ]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: rag-api }
+spec:
+  podSelector: { matchLabels: { app: rag-api } }
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: observability } }
+          podSelector: { matchLabels: { app.kubernetes.io/name: prometheus } }
+      ports: [ { protocol: TCP, port: 8080 } ]
+  egress:
+    - to: [ { podSelector: { matchLabels: { app: tei } } } ]
+      ports: [ { protocol: TCP, port: 80 } ]
+    - to: [ { podSelector: { matchLabels: { app: qdrant } } } ]
+      ports: [ { protocol: TCP, port: 6333 } ]
+    - to: [ { podSelector: { matchLabels: { app: litellm } } } ]
+      ports: [ { protocol: TCP, port: 4000 } ]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: tei }
+spec:
+  podSelector: { matchLabels: { app: tei } }
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from: [ { podSelector: { matchLabels: { app: rag-api } } } ]
+      ports: [ { protocol: TCP, port: 80 } ]
+  egress:
+    - to: [ { ipBlock: { cidr: 0.0.0.0/0, except: [10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16] } } ]
+      ports: [ { protocol: TCP, port: 443 } ]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: qdrant }
+spec:
+  podSelector: { matchLabels: { app: qdrant } }
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from: [ { podSelector: { matchLabels: { app: rag-api } } } ]
+      ports: [ { protocol: TCP, port: 6333 } ]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: litellm }
+spec:
+  podSelector: { matchLabels: { app: litellm } }
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from: [ { podSelector: { matchLabels: { app: rag-api } } } ]
+      ports: [ { protocol: TCP, port: 4000 } ]
+  egress:
+    - to: [ { podSelector: { matchLabels: { app: llama } } } ]
+      ports: [ { protocol: TCP, port: 8080 } ]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: llama }
+spec:
+  podSelector: { matchLabels: { app: llama } }
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from: [ { podSelector: { matchLabels: { app: litellm } } } ]
+      ports: [ { protocol: TCP, port: 8080 } ]
+    - from:
+        - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: observability } }
+          podSelector: { matchLabels: { app.kubernetes.io/name: prometheus } }
+      ports: [ { protocol: TCP, port: 8080 } ]
+  egress:
+    - to: [ { ipBlock: { cidr: 0.0.0.0/0, except: [10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16] } } ]
+      ports: [ { protocol: TCP, port: 443 } ]

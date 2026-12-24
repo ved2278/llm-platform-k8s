@@ -89,6 +89,7 @@ Problems found while building, and what was done about them:
 - Every image in `gitops/llm-stack/kustomization.yaml` is pinned **by digest**.
 - rag-api runs as a non-root user with a read-only root filesystem and the RuntimeDefault seccomp profile.
 - The gateway key is a Kubernetes Secret created at session start (`scripts/llm-secret.sh`), never stored in Git.
+- **Default-deny NetworkPolicies** (`gitops/llm-stack/networkpolicies.yaml`): only rag-api → TEI/Qdrant/LiteLLM, LiteLLM → llama.cpp, Prometheus → metrics, DNS, and model downloads (HTTPS) for TEI and llama.cpp are allowed. LiteLLM uses its bundled price list, so it needs no internet access. Tested with aks-sre-platform's `scripts/netpol-check.sh` (not yet run live).
 
 ## Metrics
 
