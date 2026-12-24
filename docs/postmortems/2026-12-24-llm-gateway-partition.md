@@ -60,11 +60,11 @@ Synthetic traffic only (6 parallel clients for 7 minutes per run; no real users)
 
 | # | Action | Type | Status |
 |---|---|---|---|
-| 1 | Keep the app's `endpoint` label: `honorLabels: true` on the rag-api ServiceMonitor | Fix | **Done** (`3c22c89`) |
-| 2 | Rename the metric label to `route`, so it can never clash with target labels, and drop `honorLabels` | Prevent | Open |
+| 1 | Keep the app's `endpoint` label: `honorLabels: true` on the rag-api ServiceMonitor | Fix | **Done** (`3c22c89`), then replaced by action 2 |
+| 2 | Rename the metric label to `route`, so it can never clash with target labels, and drop `honorLabels` | Prevent | **Done**: label is the matched route template (bounded values) |
 | 3 | Before trusting new SLO rules, query the recorded ratio on live data (`max_over_time(...)`), not just unit tests | Process | **Done** (in this write-up and the README) |
-| 4 | Fail fast: a short connect timeout (e.g. 5 s) to upstreams, keeping 60 s for generation | Prevent | Open |
-| 5 | Runbook for the `RagAsk*` alerts, linked from each alert | Respond | Open |
+| 4 | Fail fast: a short connect timeout (e.g. 5 s) to upstreams, keeping 60 s for generation | Prevent | **Done** in code and unit tests (5 s connect, 60 s read); not yet re-tested live |
+| 5 | Runbook for the `RagAsk*` alerts, linked from each alert | Respond | **Done**: [docs/runbooks/rag-api-slo.md](../runbooks/rag-api-slo.md), `runbook_url` on all 5 alerts |
 | 6 | Record alert state changes with timestamps (shared with aks-sre-platform action 3) | Detect | Open |
 
 ## Lessons

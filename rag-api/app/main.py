@@ -20,8 +20,10 @@ SYSTEM_PROMPT = (
     "Cite the context you used as [1], [2]."
 )
 
-REQUESTS = Counter("rag_requests_total", "API requests", ["endpoint", "status"])
-LATENCY = Histogram("rag_request_duration_seconds", "End-to-end request latency", ["endpoint"],
+# Label is "route", not "endpoint": the Prometheus Operator adds its own endpoint=<port> target label,
+# which would rename ours to exported_endpoint (postmortem 2026-12-24).
+REQUESTS = Counter("rag_requests_total", "API requests", ["route", "status"])
+LATENCY = Histogram("rag_request_duration_seconds", "End-to-end request latency", ["route"],
                     buckets=(0.1, 0.25, 0.5, 1, 2, 5, 10, 20, 30, 60))
 STAGE = Histogram("rag_stage_duration_seconds", "Latency per pipeline stage", ["stage"],
                   buckets=(0.01, 0.05, 0.1, 0.25, 0.5, 1, 2, 5, 10, 20, 30, 60))
@@ -59,12 +61,20 @@ class AskRequest(BaseModel):
     top_k: int | None = Field(default=None, ge=1, le=10)
 
 
+def _route(request: Request) -> str:
+    """The matched route template (bounded label values); unknown paths share one value."""
+    r = request.scope.get("route")
+    return getattr(r, "path", "unmatched")
+
+
 def create_app(settings: Settings | None = None, transport: httpx.AsyncBaseTransport | None = None) -> FastAPI:
     settings = settings or Settings()
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
-        async with httpx.AsyncClient(timeout=settings.timeout_s, transport=transport) as http:
+        # Fail fast when an upstream is unreachable (short connect timeout), but give generation time to finish.
+        timeout = httpx.Timeout(settings.timeout_s, connect=settings.connect_timeout_s)
+        async with httpx.AsyncClient(timeout=timeout, transport=transport) as http:
             app.state.up = Upstreams(settings, http)
             yield
 
@@ -73,15 +83,15 @@ def create_app(settings: Settings | None = None, transport: httpx.AsyncBaseTrans
     @app.middleware("http")
     async def metrics_mw(request: Request, call_next):
         start = time.perf_counter()
-        endpoint = request.url.path
         try:
             response = await call_next(request)
         except Exception:
-            REQUESTS.labels(endpoint, "500").inc()
+            REQUESTS.labels(_route(request), "500").inc()
             raise
-        if endpoint not in ("/metrics", "/healthz"):
-            REQUESTS.labels(endpoint, str(response.status_code)).inc()
-            LATENCY.labels(endpoint).observe(time.perf_counter() - start)
+        route = _route(request)
+        if route not in ("/metrics", "/healthz"):
+            REQUESTS.labels(route, str(response.status_code)).inc()
+            LATENCY.labels(route).observe(time.perf_counter() - start)
         return response
 
     @app.get("/healthz")

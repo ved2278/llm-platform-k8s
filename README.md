@@ -79,7 +79,7 @@ Problems found while building, and what was done about them:
 | Row chunks vs. whole tables | CI measured 0.833 → 0.917 → 0.833 across three chunking variants | Small-to-big retrieval: index rows, return the parent table |
 | 1.5B model repetition loop | One answer was `[1] [2] [3] [3] [3] …` until the token limit (28.6 s) | Output guard + `rag_degenerate_answers_total` metric; llama.cpp `--repeat-penalty 1.1`: the question now passes, worst-case latency 28.6 s → 13.1 s |
 | Grader too literal | "confirm the impact" failed against "confirm impact" | Accepted phrase added; both scores kept in the results log |
-| Metric label clash | SLO rules matched nothing in the first live test: the operator's `endpoint` target label renamed the app's `endpoint="/v1/ask"` to `exported_endpoint`; unit tests could not see it | `honorLabels: true` on the ServiceMonitor; label rename planned ([postmortem](docs/postmortems/2026-12-24-llm-gateway-partition.md)) |
+| Metric label clash | SLO rules matched nothing in the first live test: the operator's `endpoint` target label renamed the app's `endpoint="/v1/ask"` to `exported_endpoint`; unit tests could not see it | Hot fix: `honorLabels: true`; then the label was renamed to `route` (matched route templates, so label values stay bounded) ([postmortem](docs/postmortems/2026-12-24-llm-gateway-partition.md)) |
 | Moving image tag | Re-pinning silently changed the llama.cpp digest | `pin-images.sh` keeps existing pins unless `REFRESH=1` |
 
 ## Security and supply chain
@@ -96,7 +96,7 @@ rag-api exposes `/metrics`, scraped by a ServiceMonitor (llama.cpp metrics are s
 
 | Metric | Meaning |
 |---|---|
-| `rag_requests_total{endpoint,status}` | Requests by endpoint and status |
+| `rag_requests_total{route,status}` | Requests by route template and status (unknown paths share `unmatched`) |
 | `rag_request_duration_seconds` | End-to-end latency |
 | `rag_stage_duration_seconds{stage}` | Latency per stage: embed, upsert, retrieve, generate |
 | `rag_llm_tokens_total{kind}` | Prompt and completion tokens |
@@ -110,7 +110,7 @@ rag-api exposes `/metrics`, scraped by a ServiceMonitor (llama.cpp metrics are s
 | Latency of `POST /v1/ask` | 95% within 20 s (budget 5%) | Fast burn 14.4×: **critical**; slow burn 6×: warning |
 | Answers replaced by the guard | under 5% per hour | warning (a quality signal, not an SLO) |
 
-Targets fit a 1.5B model on 3 CPU threads (run 4: p50 9.7 s, max 13.1 s). Critical alerts carry an `slo` label, so the aks-sre-platform Alertmanager sends them to Discord. Each alert has a promtool unit test (`gitops/tests/rag-api-slo-test.yaml`) that feeds synthetic traffic, such as 30% upstream errors or every answer over 20 s, and checks that the right alert fires with the right labels. On 24 Dec a live game day blocked the LLM gateway with a NetworkPolicy: after fixing a label clash the unit tests could not see, both fast-burn alerts fired at 100% error and slow ratios and reached Discord ([postmortem](docs/postmortems/2026-12-24-llm-gateway-partition.md)). The dashboard **RAG API · SLOs, latency and quality** shows SLO status, latency percentiles, per-stage latency, traffic and tokens.
+Targets fit a 1.5B model on 3 CPU threads (run 4: p50 9.7 s, max 13.1 s). Critical alerts carry an `slo` label, so the aks-sre-platform Alertmanager sends them to Discord, and every alert links to the [runbook](docs/runbooks/rag-api-slo.md). Each alert has a promtool unit test (`gitops/tests/rag-api-slo-test.yaml`) that feeds synthetic traffic, such as 30% upstream errors or every answer over 20 s, and checks that the right alert fires with the right labels. On 24 Dec a live game day blocked the LLM gateway with a NetworkPolicy: after fixing a label clash the unit tests could not see, both fast-burn alerts fired at 100% error and slow ratios and reached Discord ([postmortem](docs/postmortems/2026-12-24-llm-gateway-partition.md)). The dashboard **RAG API · SLOs, latency and quality** shows SLO status, latency percentiles, per-stage latency, traffic and tokens.
 
 ## RAG API
 
@@ -154,8 +154,8 @@ cd rag-api && pip install -r requirements-dev.txt && pytest -q
 - [x] SLOs (latency, error rate) with burn-rate alerts, unit-tested with promtool
 - [x] Grafana dashboard for SLOs and RAG stage metrics
 - [x] SLO alerts verified live: network partition to the gateway fired both fast-burn alerts ([postmortem](docs/postmortems/2026-12-24-llm-gateway-partition.md))
-- [ ] Rename the metric label `endpoint` → `route` (postmortem action 2)
-- [ ] Short connect timeout to upstreams, runbook for `RagAsk*` alerts (postmortem actions 4–5)
+- [x] Metric label renamed `endpoint` → `route`; 5 s upstream connect timeout (fail fast); [runbook](docs/runbooks/rag-api-slo.md) linked from every alert (postmortem actions 2, 4, 5)
+- [ ] Re-run the gateway game day to confirm fail-fast: errors in ~5 s instead of 60 s
 - [ ] vLLM backend on GPU behind the same LiteLLM gateway, when GPU quota is available
 
 ---

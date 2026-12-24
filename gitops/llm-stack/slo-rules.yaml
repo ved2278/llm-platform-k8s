@@ -17,23 +17,23 @@ spec:
       interval: 30s
       rules:
         - record: slo:rag_ask_errors:ratio_rate5m
-          expr: (sum(rate(rag_requests_total{endpoint="/v1/ask",status=~"5.."}[5m])) or vector(0)) / sum(rate(rag_requests_total{endpoint="/v1/ask"}[5m]))
+          expr: (sum(rate(rag_requests_total{route="/v1/ask",status=~"5.."}[5m])) or vector(0)) / sum(rate(rag_requests_total{route="/v1/ask"}[5m]))
         - record: slo:rag_ask_errors:ratio_rate30m
-          expr: (sum(rate(rag_requests_total{endpoint="/v1/ask",status=~"5.."}[30m])) or vector(0)) / sum(rate(rag_requests_total{endpoint="/v1/ask"}[30m]))
+          expr: (sum(rate(rag_requests_total{route="/v1/ask",status=~"5.."}[30m])) or vector(0)) / sum(rate(rag_requests_total{route="/v1/ask"}[30m]))
         - record: slo:rag_ask_errors:ratio_rate1h
-          expr: (sum(rate(rag_requests_total{endpoint="/v1/ask",status=~"5.."}[1h])) or vector(0)) / sum(rate(rag_requests_total{endpoint="/v1/ask"}[1h]))
+          expr: (sum(rate(rag_requests_total{route="/v1/ask",status=~"5.."}[1h])) or vector(0)) / sum(rate(rag_requests_total{route="/v1/ask"}[1h]))
         - record: slo:rag_ask_errors:ratio_rate6h
-          expr: (sum(rate(rag_requests_total{endpoint="/v1/ask",status=~"5.."}[6h])) or vector(0)) / sum(rate(rag_requests_total{endpoint="/v1/ask"}[6h]))
+          expr: (sum(rate(rag_requests_total{route="/v1/ask",status=~"5.."}[6h])) or vector(0)) / sum(rate(rag_requests_total{route="/v1/ask"}[6h]))
         - record: slo:rag_ask_slow:ratio_rate5m
-          expr: 1 - (sum(rate(rag_request_duration_seconds_bucket{endpoint="/v1/ask",le="20.0"}[5m])) / sum(rate(rag_request_duration_seconds_count{endpoint="/v1/ask"}[5m])))
+          expr: 1 - (sum(rate(rag_request_duration_seconds_bucket{route="/v1/ask",le="20.0"}[5m])) / sum(rate(rag_request_duration_seconds_count{route="/v1/ask"}[5m])))
         - record: slo:rag_ask_slow:ratio_rate30m
-          expr: 1 - (sum(rate(rag_request_duration_seconds_bucket{endpoint="/v1/ask",le="20.0"}[30m])) / sum(rate(rag_request_duration_seconds_count{endpoint="/v1/ask"}[30m])))
+          expr: 1 - (sum(rate(rag_request_duration_seconds_bucket{route="/v1/ask",le="20.0"}[30m])) / sum(rate(rag_request_duration_seconds_count{route="/v1/ask"}[30m])))
         - record: slo:rag_ask_slow:ratio_rate1h
-          expr: 1 - (sum(rate(rag_request_duration_seconds_bucket{endpoint="/v1/ask",le="20.0"}[1h])) / sum(rate(rag_request_duration_seconds_count{endpoint="/v1/ask"}[1h])))
+          expr: 1 - (sum(rate(rag_request_duration_seconds_bucket{route="/v1/ask",le="20.0"}[1h])) / sum(rate(rag_request_duration_seconds_count{route="/v1/ask"}[1h])))
         - record: slo:rag_ask_slow:ratio_rate6h
-          expr: 1 - (sum(rate(rag_request_duration_seconds_bucket{endpoint="/v1/ask",le="20.0"}[6h])) / sum(rate(rag_request_duration_seconds_count{endpoint="/v1/ask"}[6h])))
+          expr: 1 - (sum(rate(rag_request_duration_seconds_bucket{route="/v1/ask",le="20.0"}[6h])) / sum(rate(rag_request_duration_seconds_count{route="/v1/ask"}[6h])))
         - record: rag:degenerate_answers:ratio_rate1h
-          expr: (sum(increase(rag_degenerate_answers_total[1h])) or vector(0)) / sum(increase(rag_requests_total{endpoint="/v1/ask",status="200"}[1h]))
+          expr: (sum(increase(rag_degenerate_answers_total[1h])) or vector(0)) / sum(increase(rag_requests_total{route="/v1/ask",status="200"}[1h]))
 
     - name: rag-api-slo.alerts
       rules:
@@ -48,6 +48,7 @@ spec:
           annotations:
             summary: "RAG /v1/ask is burning its availability budget 14x too fast"
             description: "5xx ratio {{ $value | humanizePercentage }} over 1h (SLO 99%). Usually an upstream (TEI, Qdrant, LiteLLM, llama.cpp) is down: rag-api returns 502 on upstream errors."
+            runbook_url: https://github.com/ved2278/llm-platform-k8s/blob/main/docs/runbooks/rag-api-slo.md
         # Medium burn: 5% of budget in 6 hours -> page
         - alert: RagAskAvailabilityMediumBurn
           expr: |
@@ -59,6 +60,7 @@ spec:
           annotations:
             summary: "RAG /v1/ask is burning its availability budget 6x too fast"
             description: "5xx ratio {{ $value | humanizePercentage }} over 6h (SLO 99%)."
+            runbook_url: https://github.com/ved2278/llm-platform-k8s/blob/main/docs/runbooks/rag-api-slo.md
         - alert: RagAskLatencyFastBurn
           expr: |
             slo:rag_ask_slow:ratio_rate1h > (14.4 * 0.05)
@@ -69,6 +71,7 @@ spec:
           annotations:
             summary: "Most RAG answers are taking longer than 20 s"
             description: "{{ $value | humanizePercentage }} of /v1/ask requests over 20 s in the last hour (SLO: 95% within 20 s). Check llama.cpp CPU and prompt size (rag_llm_tokens_total)."
+            runbook_url: https://github.com/ved2278/llm-platform-k8s/blob/main/docs/runbooks/rag-api-slo.md
         - alert: RagAskLatencySlowBurn
           expr: |
             slo:rag_ask_slow:ratio_rate6h > (6 * 0.05)
@@ -79,6 +82,7 @@ spec:
           annotations:
             summary: "RAG answers are slowly getting slower than 20 s"
             description: "{{ $value | humanizePercentage }} of /v1/ask requests over 20 s in the last 6h."
+            runbook_url: https://github.com/ved2278/llm-platform-k8s/blob/main/docs/runbooks/rag-api-slo.md
         # Quality signal, not an SLO: the output guard is replacing more than 5% of answers.
         - alert: RagDegenerateAnswersHigh
           expr: rag:degenerate_answers:ratio_rate1h > 0.05
@@ -87,3 +91,4 @@ spec:
           annotations:
             summary: "The output guard is replacing more than 5% of answers"
             description: "{{ $value | humanizePercentage }} of successful answers in the last hour were empty or looping. Check llama.cpp sampling settings (repeat penalty) and recent prompt changes."
+            runbook_url: https://github.com/ved2278/llm-platform-k8s/blob/main/docs/runbooks/rag-api-slo.md

@@ -6,11 +6,11 @@ tests:
   # Healthy: 1 request/s, all 200, all under 20 s -> nothing fires.
   - interval: 1m
     input_series:
-      - series: 'rag_requests_total{endpoint="/v1/ask",status="200"}'
+      - series: 'rag_requests_total{route="/v1/ask",status="200"}'
         values: '0+60x90'
-      - series: 'rag_request_duration_seconds_bucket{endpoint="/v1/ask",le="20.0"}'
+      - series: 'rag_request_duration_seconds_bucket{route="/v1/ask",le="20.0"}'
         values: '0+60x90'
-      - series: 'rag_request_duration_seconds_count{endpoint="/v1/ask"}'
+      - series: 'rag_request_duration_seconds_count{route="/v1/ask"}'
         values: '0+60x90'
       - series: 'rag_degenerate_answers_total'
         values: '0x90'
@@ -22,9 +22,9 @@ tests:
   # Upstream outage: 30% of requests fail with 502 -> availability fast burn pages.
   - interval: 1m
     input_series:
-      - series: 'rag_requests_total{endpoint="/v1/ask",status="200"}'
+      - series: 'rag_requests_total{route="/v1/ask",status="200"}'
         values: '0+42x90'
-      - series: 'rag_requests_total{endpoint="/v1/ask",status="502"}'
+      - series: 'rag_requests_total{route="/v1/ask",status="502"}'
         values: '0+18x90'
     alert_rule_test:
       - eval_time: 80m
@@ -34,15 +34,16 @@ tests:
             exp_annotations:
               summary: "RAG /v1/ask is burning its availability budget 14x too fast"
               description: "5xx ratio 30% over 1h (SLO 99%). Usually an upstream (TEI, Qdrant, LiteLLM, llama.cpp) is down: rag-api returns 502 on upstream errors."
+              runbook_url: https://github.com/ved2278/llm-platform-k8s/blob/main/docs/runbooks/rag-api-slo.md
 
   # Slow model: every answer takes longer than 20 s -> latency fast burn pages.
   - interval: 1m
     input_series:
-      - series: 'rag_requests_total{endpoint="/v1/ask",status="200"}'
+      - series: 'rag_requests_total{route="/v1/ask",status="200"}'
         values: '0+2x90'
-      - series: 'rag_request_duration_seconds_bucket{endpoint="/v1/ask",le="20.0"}'
+      - series: 'rag_request_duration_seconds_bucket{route="/v1/ask",le="20.0"}'
         values: '0x90'
-      - series: 'rag_request_duration_seconds_count{endpoint="/v1/ask"}'
+      - series: 'rag_request_duration_seconds_count{route="/v1/ask"}'
         values: '0+2x90'
     alert_rule_test:
       - eval_time: 80m
@@ -52,11 +53,12 @@ tests:
             exp_annotations:
               summary: "Most RAG answers are taking longer than 20 s"
               description: "100% of /v1/ask requests over 20 s in the last hour (SLO: 95% within 20 s). Check llama.cpp CPU and prompt size (rag_llm_tokens_total)."
+              runbook_url: https://github.com/ved2278/llm-platform-k8s/blob/main/docs/runbooks/rag-api-slo.md
 
   # Looping model: 1 in 10 answers replaced by the guard -> quality warning (not a page).
   - interval: 1m
     input_series:
-      - series: 'rag_requests_total{endpoint="/v1/ask",status="200"}'
+      - series: 'rag_requests_total{route="/v1/ask",status="200"}'
         values: '0+10x90'
       - series: 'rag_degenerate_answers_total'
         values: '0+1x90'
@@ -68,3 +70,4 @@ tests:
             exp_annotations:
               summary: "The output guard is replacing more than 5% of answers"
               description: "10% of successful answers in the last hour were empty or looping. Check llama.cpp sampling settings (repeat penalty) and recent prompt changes."
+              runbook_url: https://github.com/ved2278/llm-platform-k8s/blob/main/docs/runbooks/rag-api-slo.md

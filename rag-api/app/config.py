@@ -18,3 +18,4 @@ class Settings:
     chunk_overlap: int = field(default_factory=lambda: int(os.getenv("CHUNK_OVERLAP", "30")))
     max_tokens: int = field(default_factory=lambda: int(os.getenv("MAX_TOKENS", "256")))
     timeout_s: float = field(default_factory=lambda: float(os.getenv("UPSTREAM_TIMEOUT_S", "60")))
+    connect_timeout_s: float = field(default_factory=lambda: float(os.getenv("UPSTREAM_CONNECT_TIMEOUT_S", "5")))

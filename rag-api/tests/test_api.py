@@ -132,3 +132,26 @@ def test_normal_answer_is_kept(router):
     from app.main import is_degenerate
     assert not is_degenerate("Grafana Alloy collects pod logs and ships them to Loki [1].")
     assert not is_degenerate("It lasted about 2 h 35 min [2].")
+
+
+def test_metrics_use_route_label_with_bounded_values(router):
+    with client(router) as c:
+        c.get("/no-such-page")
+        c.post("/v1/ask", json={"question": "x"})  # 422: validation error, still counted by route
+        text = c.get("/metrics").text
+    assert 'rag_requests_total{route="unmatched",status="404"}' in text
+    assert 'rag_requests_total{route="/v1/ask",status="422"}' in text
+    assert "endpoint=" not in text.split("rag_requests_total", 1)[1].split("# HELP", 1)[0]
+
+
+def test_unreachable_upstream_fails_fast_with_502(router):
+    router.post("http://tei/embed").mock(side_effect=httpx.ConnectTimeout("connect timed out"))
+    with client(router) as c:
+        r = c.post("/v1/ask", json={"question": "Which tool collects logs?"})
+    assert r.status_code == 502
+
+
+def test_connect_timeout_is_short_and_read_timeout_long(router):
+    with client(router) as c:
+        t = c.app.state.up.http.timeout
+    assert t.connect == 5 and t.read == 60
