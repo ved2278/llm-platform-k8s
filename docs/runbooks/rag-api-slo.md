@@ -58,4 +58,4 @@ More than 5% of successful answers were empty or looping and were replaced by "I
 
 ## 5. After the incident
 
-Remove any test or emergency objects that are not in Git, confirm the 5-minute ratios are back to 0, and write a postmortem in `docs/postmortems/` if the budget burn was real.
+Remove any test or emergency objects that are not in Git, confirm the 5-minute ratios are back to 0, and write a postmortem in `docs/postmortems/` if the budget burn was real. For exact firing times, run `./scripts/alert-timeline.sh 6h` from aks-sre-platform the same day (Prometheus keeps 2 days).
