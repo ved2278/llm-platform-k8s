@@ -19,6 +19,12 @@ spec:
           requiredDuringSchedulingIgnoredDuringExecution:
             nodeSelectorTerms:
               - matchExpressions: [ { key: workload, operator: In, values: [llm] } ]
+      securityContext:   # Kyverno require-run-as-nonroot; volumes become writable through fsGroup
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile: { type: RuntimeDefault }
       containers:
         - name: llama
           image: ghcr.io/ggml-org/llama.cpp
@@ -43,14 +49,14 @@ spec:
             - --repeat-penalty
             - "1.1"
             - --metrics
-          env: [ { name: LLAMA_CACHE, value: /models } ]
+          env: [ { name: LLAMA_CACHE, value: /models }, { name: HOME, value: /models } ]
           ports: [ { name: http, containerPort: 8080 } ]
           startupProbe: { httpGet: { path: /health, port: http }, periodSeconds: 10, failureThreshold: 90 }
           readinessProbe: { httpGet: { path: /health, port: http }, periodSeconds: 10 }
           resources:
             requests: { cpu: "2", memory: 2Gi }
             limits: { memory: 4Gi }
-          securityContext: { allowPrivilegeEscalation: false }
+          securityContext: { allowPrivilegeEscalation: false, capabilities: { drop: [ALL] } }
           volumeMounts: [ { name: models, mountPath: /models } ]
       volumes: [ { name: models, emptyDir: { sizeLimit: 10Gi } } ]
 ---

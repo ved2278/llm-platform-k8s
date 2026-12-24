@@ -38,6 +38,12 @@ spec:
           requiredDuringSchedulingIgnoredDuringExecution:
             nodeSelectorTerms:
               - matchExpressions: [ { key: workload, operator: In, values: [llm] } ]
+      securityContext:   # Kyverno require-run-as-nonroot; volumes become writable through fsGroup
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile: { type: RuntimeDefault }
       containers:
         - name: litellm
           image: ghcr.io/berriai/litellm
@@ -45,6 +51,7 @@ spec:
           env:
             # Use the bundled model price list instead of downloading it at start-up: LiteLLM has no internet egress.
             - { name: LITELLM_LOCAL_MODEL_COST_MAP, value: "True" }
+            - { name: HOME, value: /tmp }   # uid 1000 has no home directory in the image
             - name: LITELLM_MASTER_KEY
               valueFrom: { secretKeyRef: { name: litellm-master-key, key: key } }
           ports: [ { name: http, containerPort: 4000 } ]
@@ -53,7 +60,7 @@ spec:
           resources:
             requests: { cpu: 100m, memory: 512Mi }
             limits: { memory: 1Gi }
-          securityContext: { allowPrivilegeEscalation: false }
+          securityContext: { allowPrivilegeEscalation: false, capabilities: { drop: [ALL] } }
           volumeMounts: [ { name: config, mountPath: /etc/litellm } ]
       volumes: [ { name: config, configMap: { name: litellm-config } } ]
 ---

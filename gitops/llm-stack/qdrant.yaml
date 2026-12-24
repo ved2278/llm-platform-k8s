@@ -17,16 +17,23 @@ spec:
           requiredDuringSchedulingIgnoredDuringExecution:
             nodeSelectorTerms:
               - matchExpressions: [ { key: workload, operator: In, values: [llm] } ]
+      securityContext:   # Kyverno require-run-as-nonroot; volumes become writable through fsGroup
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile: { type: RuntimeDefault }
       containers:
         - name: qdrant
-          image: qdrant/qdrant
+          image: qdrant/qdrant   # the -unprivileged tag (see kustomization.yaml) owns /qdrant as uid 1000
           ports: [ { name: http, containerPort: 6333 } ]
           readinessProbe: { httpGet: { path: /readyz, port: http }, periodSeconds: 5 }
           resources:
             requests: { cpu: 100m, memory: 256Mi }
             limits: { memory: 1Gi }
-          volumeMounts: [ { name: data, mountPath: /qdrant/storage } ]
-      volumes: [ { name: data, emptyDir: { sizeLimit: 5Gi } } ]
+          securityContext: { allowPrivilegeEscalation: false, capabilities: { drop: [ALL] } }
+          volumeMounts: [ { name: data, mountPath: /qdrant/storage }, { name: snapshots, mountPath: /qdrant/snapshots } ]
+      volumes: [ { name: data, emptyDir: { sizeLimit: 5Gi } }, { name: snapshots, emptyDir: { sizeLimit: 1Gi } } ]
 ---
 apiVersion: v1
 kind: Service

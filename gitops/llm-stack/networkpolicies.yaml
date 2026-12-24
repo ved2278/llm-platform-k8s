@@ -37,7 +37,7 @@ spec:
       ports: [ { protocol: TCP, port: 8080 } ]
   egress:
     - to: [ { podSelector: { matchLabels: { app: tei } } } ]
-      ports: [ { protocol: TCP, port: 80 } ]
+      ports: [ { protocol: TCP, port: 8080 } ]   # TEI's pod port (policies match the pod port, not the Service port)
     - to: [ { podSelector: { matchLabels: { app: qdrant } } } ]
       ports: [ { protocol: TCP, port: 6333 } ]
     - to: [ { podSelector: { matchLabels: { app: litellm } } } ]
@@ -51,7 +51,7 @@ spec:
   policyTypes: [Ingress, Egress]
   ingress:
     - from: [ { podSelector: { matchLabels: { app: rag-api } } } ]
-      ports: [ { protocol: TCP, port: 80 } ]
+      ports: [ { protocol: TCP, port: 8080 } ]   # TEI's pod port (policies match the pod port, not the Service port)
   egress:
     - to: [ { ipBlock: { cidr: 0.0.0.0/0, except: [10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16] } } ]
       ports: [ { protocol: TCP, port: 443 } ]

@@ -19,8 +19,8 @@ resources:
   - networkpolicies.yaml
 images:
   - name: qdrant/qdrant
-    newTag: "v1.21.0"
-    digest: sha256:2cbc4543e574deb7df55e41eea0acfe577765ed5c3eebd850e9b6000466aeb23
+    newTag: "v1.21.0-unprivileged"
+    digest: sha256:fb311b3c104360680119824dd722ba596c89a9bea94abb05bbad6f00aaa261da
   - name: ghcr.io/huggingface/text-embeddings-inference
     newTag: "cpu-1.10"
     digest: sha256:65757d88b73e0a897d63716e4069116e90789b3dd7524dab420133f175e3718f

@@ -45,7 +45,7 @@ RAG_SHA=$(gh run list --workflow rag-api --branch main --status success --limit 
 
 echo "Resolving images..."
 BLOCK=$( {
-  pick qdrant/qdrant docker.io qdrant/qdrant v1.21.0 v1.20.4
+  pick qdrant/qdrant docker.io qdrant/qdrant v1.21.0-unprivileged v1.20.4-unprivileged
   pick ghcr.io/huggingface/text-embeddings-inference ghcr.io huggingface/text-embeddings-inference cpu-1.10 cpu-1.9 cpu-latest
   pick ghcr.io/ggml-org/llama.cpp ghcr.io ggml-org/llama.cpp server
   pick ghcr.io/berriai/litellm ghcr.io berriai/litellm main-v1.115.0-stable v1.115.0-stable main-stable main-latest
