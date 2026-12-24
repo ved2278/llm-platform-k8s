@@ -8,17 +8,15 @@ spec:
   template:
     metadata: { labels: { app: tei } }
     spec:
-      # Prefer the dedicated llm node pool; fall back to the apps pool if it is not enabled.
+      # Run only on the dedicated llm node pool. Without it the pods wait in Pending (no cost) instead of
+      # taking CPU that Prometheus needs on the apps pool.
       tolerations:
         - { key: workload, operator: Equal, value: llm, effect: NoSchedule }
       affinity:
         nodeAffinity:
-          preferredDuringSchedulingIgnoredDuringExecution:
-            - weight: 100
-              preference: { matchExpressions: [ { key: workload, operator: In, values: [llm] } ] }
           requiredDuringSchedulingIgnoredDuringExecution:
             nodeSelectorTerms:
-              - matchExpressions: [ { key: workload, operator: In, values: [llm, apps] } ]
+              - matchExpressions: [ { key: workload, operator: In, values: [llm] } ]
       containers:
         - name: tei
           image: ghcr.io/huggingface/text-embeddings-inference

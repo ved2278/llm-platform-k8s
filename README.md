@@ -43,7 +43,7 @@ flowchart LR
   argo["Argo CD"] -- "syncs gitops/llm-stack" --> rag
 ```
 
-Everything runs in namespace `llm` on an optional, tainted **llm node pool** (1 × Standard_D4ds_v4, enabled with `TF_VAR_enable_llm_pool=true`), falling back to the apps pool.
+Everything runs in namespace `llm` on an optional, tainted **llm node pool** (1 × Standard_D4ds_v4, enabled with `TF_VAR_enable_llm_pool=true`). The pods are pinned to that pool: without it they stay Pending at no cost, so they never take CPU that Prometheus needs on the apps pool (an earlier fallback to the apps pool did exactly that on 24 Dec 2026).
 
 ## Components
 
