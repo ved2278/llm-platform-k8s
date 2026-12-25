@@ -7,7 +7,7 @@ TF_VAR_enable_llm_pool=true ./scripts/up.sh
 ~/projects/llm-platform-k8s/scripts/llm-secret.sh
 
 echo "Waiting for Argo CD to create the llm-platform app..."
-for i in $(seq 1 60); do kubectl -n argocd get application llm-platform >/dev/null 2>&1 && break; sleep 10; done
+for _ in $(seq 1 60); do kubectl -n argocd get application llm-platform >/dev/null 2>&1 && break; sleep 10; done
 echo "Waiting for llm-platform to be Healthy (model download can take ~5-10 min)..."
 kubectl -n argocd wait application/llm-platform --for=jsonpath='{.status.health.status}'=Healthy --timeout=25m
 for d in qdrant tei llama litellm rag-api; do kubectl -n llm rollout status deploy/$d --timeout=15m; done
