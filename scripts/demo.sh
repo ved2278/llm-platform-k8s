@@ -3,7 +3,7 @@
 set -euo pipefail
 kubectl -n llm port-forward svc/rag-api 8081:80 >/dev/null 2>&1 &
 PF=$!; trap 'kill $PF 2>/dev/null' EXIT
-for i in $(seq 1 20); do curl -sf localhost:8081/healthz >/dev/null && break; sleep 2; done
+for _ in $(seq 1 20); do curl -sf localhost:8081/healthz >/dev/null && break; sleep 2; done
 curl -sf localhost:8081/healthz >/dev/null || { echo "rag-api not reachable - is the llm stack ready?"; exit 1; }
 RAW=https://raw.githubusercontent.com/ved2278/aks-sre-platform/main
 docs=$(jq -n \

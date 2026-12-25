@@ -1,13 +1,14 @@
 # Validates the GitOps manifests on every push: Kustomize renders, alert rules pass promtool,
-# alert unit tests pass, and dashboards are valid JSON. Free: no cluster needed.
+# alert unit tests pass, dashboards are valid JSON, every workload passes the admission policies that
+# aks-sre-platform enforces in namespace llm, and the scripts pass shellcheck. Free: no cluster needed.
 name: manifests
 
 on:
   push:
     branches: [main]
-    paths: ["gitops/**", ".github/workflows/manifests.yaml", ".github/scripts/**"]
+    paths: ["gitops/**", "scripts/**", ".github/workflows/manifests.yaml", ".github/scripts/**"]
   pull_request:
-    paths: ["gitops/**", ".github/workflows/manifests.yaml", ".github/scripts/**"]
+    paths: ["gitops/**", "scripts/**", ".github/workflows/manifests.yaml", ".github/scripts/**"]
 
 permissions:
   contents: read
@@ -25,3 +26,11 @@ jobs:
         run: |
           docker run --rm -v /tmp/rules:/tmp/rules -v "$PWD":/w -w /w --entrypoint promtool prom/prometheus:v3.0.1 check rules /tmp/rules/rag-api-slo.yaml
           docker run --rm -v /tmp/rules:/tmp/rules -v "$PWD":/w -w /w --entrypoint promtool prom/prometheus:v3.0.1 test rules gitops/tests/rag-api-slo-test.yaml
+      - name: Workloads pass aks-sre-platform's enforced Kyverno policies
+        run: |
+          git clone -q --depth 1 https://github.com/ved2278/aks-sre-platform.git /tmp/platform
+          curl -sfL https://github.com/kyverno/kyverno/releases/download/v1.19.2/kyverno-cli_v1.19.2_linux_x86_64.tar.gz | tar xz -C /tmp kyverno
+          python3 .github/scripts/kyverno_pods.py /tmp/rendered.yaml /tmp/platform/gitops/manifests/kyverno-policies /tmp/kyverno-llm
+          /tmp/kyverno test /tmp/kyverno-llm
+      - name: shellcheck
+        run: shellcheck -S warning scripts/*.sh
