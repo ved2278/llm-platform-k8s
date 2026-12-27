@@ -10,6 +10,11 @@ on:
     branches: [main]
     paths: ["rag-api/**", "eval/**", ".github/workflows/rag-quality.yaml"]
   workflow_dispatch:
+    inputs:
+      docs_ref:
+        description: "aks-sre-platform branch or commit to read the golden docs from (test a docs change before merging it)"
+        required: false
+        default: main
 
 permissions:
   contents: read
@@ -35,7 +40,7 @@ jobs:
       - run: pip install -r rag-api/requirements.txt -r eval/requirements.txt
 
       - name: Wait for TEI to download the model
-        run: for i in $(seq 1 60); do curl -sf localhost:8080/health && exit 0; sleep 5; done; exit 1
+        run: for _ in $(seq 1 60); do curl -sf localhost:8080/health && exit 0; sleep 5; done; exit 1
 
       - name: Start rag-api
         working-directory: rag-api
@@ -44,11 +49,13 @@ jobs:
           QDRANT_URL: http://localhost:6333
         run: |
           nohup uvicorn app.main:app --port 8081 > /tmp/rag-api.log 2>&1 &
-          for i in $(seq 1 30); do curl -sf localhost:8081/healthz && exit 0; sleep 1; done
+          for _ in $(seq 1 30); do curl -sf localhost:8081/healthz && exit 0; sleep 1; done
           cat /tmp/rag-api.log; exit 1
 
       - name: Retrieval eval (gate at 75%)
-        run: python eval/run_eval.py --mode retrieval --ingest --label ci --min-score 0.75 --out /tmp/results
+        env:
+          DOCS_REF: ${{ inputs.docs_ref || 'main' }}
+        run: python eval/run_eval.py --mode retrieval --ingest --label ci --min-score 0.75 --out /tmp/results --docs-ref "$DOCS_REF"
 
       - name: Publish results
         if: always()
