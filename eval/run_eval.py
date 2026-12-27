@@ -19,6 +19,21 @@ def matches(text: str, groups: list[list[str]]) -> bool:
     return all(any(alt.lower() in t for alt in g) for g in groups)
 
 
+def doc_url(url: str, ref: str) -> str:
+    """Point a golden-doc URL at another branch or commit of aks-sre-platform.
+
+    >>> doc_url("https://raw.githubusercontent.com/ved2278/aks-sre-platform/main/README.md", "main")
+    'https://raw.githubusercontent.com/ved2278/aks-sre-platform/main/README.md'
+    >>> doc_url("https://raw.githubusercontent.com/ved2278/aks-sre-platform/main/docs/runbooks/x.md", "audit-final-review")
+    'https://raw.githubusercontent.com/ved2278/aks-sre-platform/audit-final-review/docs/runbooks/x.md'
+    """
+    if ref == "main":
+        return url
+    if not all(c.isalnum() or c in "-_." for c in ref):
+        raise SystemExit(f"--docs-ref must be a plain branch name or commit SHA, got {ref!r}")
+    return url.replace("/aks-sre-platform/main/", f"/aks-sre-platform/{ref}/", 1)
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--url", default="http://localhost:8081")
@@ -28,14 +43,18 @@ def main() -> int:
     ap.add_argument("--top-k", type=int, default=3)
     ap.add_argument("--min-score", type=float, default=0.0, help="fail if hit rate / accuracy is below this")
     ap.add_argument("--out", default=str(ROOT / "docs" / "results"))
+    ap.add_argument("--docs-ref", default="main",
+                    help="branch or commit of aks-sre-platform to fetch the golden docs from (to test a docs change before merging it)")
     a = ap.parse_args()
 
     gold = yaml.safe_load(open(ROOT / "eval" / "golden.yaml"))
     http = httpx.Client(base_url=a.url, timeout=180)
 
     if a.ingest:
+        urls = {name: doc_url(url, a.docs_ref) for name, url in gold["docs"].items()}
+        print("docs:", ", ".join(urls.values()))
         docs = [{"source": name, "text": httpx.get(url, timeout=30, follow_redirects=True).raise_for_status().text}
-                for name, url in gold["docs"].items()]
+                for name, url in urls.items()]
         print("ingest:", http.post("/v1/ingest", json={"documents": docs}).raise_for_status().json())
 
     rows = []

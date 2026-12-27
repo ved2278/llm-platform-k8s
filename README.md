@@ -2,102 +2,244 @@
 
 [![rag-api](https://github.com/ved2278/llm-platform-k8s/actions/workflows/rag-api.yaml/badge.svg)](https://github.com/ved2278/llm-platform-k8s/actions/workflows/rag-api.yaml) [![manifests](https://github.com/ved2278/llm-platform-k8s/actions/workflows/manifests.yaml/badge.svg)](https://github.com/ved2278/llm-platform-k8s/actions/workflows/manifests.yaml) [![rag-quality](https://github.com/ved2278/llm-platform-k8s/actions/workflows/rag-quality.yaml/badge.svg)](https://github.com/ved2278/llm-platform-k8s/actions/workflows/rag-quality.yaml) [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-A self-hosted **LLM and RAG (retrieval-augmented generation) platform** on Azure Kubernetes Service. It answers questions about real operations documents, with sources, and every change to retrieval and answer quality is **measured**, not guessed.
+**A self-hosted LLM and RAG (retrieval-augmented generation) platform on Azure Kubernetes Service.** It answers questions about real operations documents, cites its sources, and every change to retrieval and answer quality is **measured**, not guessed.
 
-It runs on the same GitOps and SRE foundation as [aks-sre-platform](https://github.com/ved2278/aks-sre-platform): the same cluster, Argo CD, Prometheus and Grafana.
+It runs on the GitOps and SRE foundation of [aks-sre-platform](https://github.com/ved2278/aks-sre-platform) (Project 1): the same cluster, Argo CD, Prometheus, Grafana, Alertmanager and Kyverno. Project 1's AI incident agent uses this platform's model to diagnose alerts, so no incident data leaves the cluster.
 
-**Design: CPU-first, GPU-ready.** The free-trial subscription has no GPU quota, so the model runs quantised on CPU. Every client talks to an OpenAI-compatible gateway (LiteLLM), so a GPU backend (vLLM) can be added later as a configuration change, not a rewrite.
+**Design: CPU-first, GPU-ready.** The free-trial subscription has no GPU quota, so the model runs quantised on CPU. Every client talks to an OpenAI-compatible gateway (LiteLLM), so a GPU backend can be added as one more model entry rather than a rewrite.
 
-> **Status (Dec 2026):** deployed and measured on AKS. The RAG pipeline, secure CI, an automatic quality gate and four measured improvement rounds are done. SLOs with burn-rate alerts and a Grafana dashboard are built, unit-tested and verified in a live fault test ([postmortem](docs/postmortems/2026-12-24-llm-gateway-partition.md)); GPU serving is planned.
+> **Status (27 Dec 2026): complete for this subscription.** Deployed and measured on AKS: RAG pipeline, four measured quality rounds, an automatic quality gate, SLOs verified in a live fault test, and a signed supply chain with deploy pull requests, verified live. GPU serving is out of scope here (no GPU quota on the Azure free trial).
 
-## Results at a glance
+## Contents
 
-The test corpus is the aks-sre-platform README, runbook and postmortem. The golden set has 12 questions with automatic grading (`eval/golden.yaml`).
+1. [Overview](#1-overview) · 2. [Business problem](#2-business-problem) · 3. [Objectives](#3-objectives) · 4. [Key features](#4-key-features) · 5. [Technology stack](#5-technology-stack)
+6. [Architecture](#6-architecture) · 7. [End-to-end workflow](#7-end-to-end-workflow) · 8. [Repository structure](#8-repository-structure)
+9. [Prerequisites](#9-prerequisites) · 10. [Setup](#10-step-by-step-setup) · 11. [Local development](#11-local-development) · 12. [Azure deployment](#12-azure-deployment) · 13. [Kubernetes deployment](#13-kubernetes-deployment)
+14. [CI/CD](#14-cicd) · 15. [Monitoring and observability](#15-monitoring-and-observability) · 16. [Security](#16-security) · 17. [Results and evidence](#17-results-and-evidence)
+18. [Configuration](#18-configuration-and-environment-variables) · 19. [Troubleshooting](#19-troubleshooting) · 20. [Testing](#20-testing) · 21. [Cost](#21-cost) · 22. [Limitations and future improvements](#22-limitations-and-future-improvements) · 23. [Links](#23-links)
 
-| Run | Change | Retrieval | Fully correct answers | Latency p50 |
-|---|---|---|---|---|
-| Baseline | Qwen2.5 1.5B on CPU, 180-word chunks, top_k 4 | not measured | 0 / 3 (hand-graded) | 27 s |
-| 2 | Chunk by Markdown structure, top_k 3, stricter prompt | 10 / 12 (83%) | **10 / 12 (83%)** | **7.9 s** |
-| 3c | Small-to-big table retrieval | **11 / 12 (92%)** | 10 / 12 (83%) | 8.5 s |
-| 4 | llama.cpp `--repeat-penalty 1.1` + output guard | 11 / 12 (92%) | **11 / 12 (92%)** | 9.7 s (max 13.1 s, was 28.6 s) |
+## 1. Overview
 
-- Same model and hardware throughout. Going from **0/3 to 11/12** and **27 s to under 10 s** came from retrieval and prompt design, mainly by sending fewer, more relevant tokens to a CPU-bound model.
-- Retrieval scores match between the CI gate and the cluster (0.917 in both).
-- A repetition loop in the 1.5B model (one answer was `[3] [3] [3] …` until the token limit) was fixed by a repeat penalty: that question now passes and the slowest answer fell from 28.6 s to 13.1 s (one run).
-- The one remaining failure is a wording gap between a question and the docs (retrieval); the model answers "I don't know" rather than guessing. The golden questions were **not** reworded to make them pass.
+- **rag-api** (FastAPI, this repository) ingests Markdown, retrieves the most relevant chunks from Qdrant, and asks the model for a short answer with numbered sources.
+- **TEI** creates the embeddings, **Qdrant** stores the vectors, **llama.cpp** serves **Qwen2.5-1.5B-Instruct (Q4_K_M)** on CPU, and **LiteLLM** puts one OpenAI-compatible API and one model name (`chat-default`) in front of it.
+- A **golden set of 12 questions** with automatic grading measures retrieval and answers; a **CI quality gate** runs the retrieval part on every change.
+- Two **SLOs** with burn-rate alerts, a Grafana dashboard and a runbook; the alerts were proven in a live game day.
+- **Supply chain:** tests, Trivy, SBOM and provenance, cosign keyless signing, and a deploy pull request that pins the new digest. Project 1's Kyverno admits the image only if this workflow signed it.
 
-Full log, failures and every grading change: [docs/results/2026-12-23-comparison.md](docs/results/2026-12-23-comparison.md)
+## 2. Business problem
 
-## Architecture
+Teams want to ask questions of their own runbooks and documents, but:
+
+- Sending internal documents and incident data to an outside AI service is often **not allowed**.
+- Self-hosting a model looks like it needs **expensive GPUs**.
+- Without measurement, prompt and retrieval changes are **guesswork**, and answer quality silently gets worse.
+- An LLM service is still a service: it needs **SLOs, alerts, security and safe releases** like any other.
+
+This project shows a self-hosted, measured and secured RAG service that runs on a single 4-vCPU CPU node.
+
+## 3. Objectives
+
+| Objective | How it is met |
+|---|---|
+| Keep data in the cluster | Self-hosted embeddings, vector database and model; default-deny network policies |
+| Run without a GPU | Quantised 1.5B model on llama.cpp, retrieval designed to send fewer, better tokens |
+| Measure quality | Golden set with automatic grading; results kept in `docs/results/` |
+| Stop regressions | Retrieval quality gate in CI (fails below 75%) |
+| Operate it like production | SLOs, burn-rate alerts, dashboard, runbook, postmortem |
+| Secure supply chain | Trivy, SBOM, provenance, cosign keyless signing, Kyverno signature check, deploys as PRs |
+| Stay portable | OpenAI-compatible gateway: swapping the model backend is configuration |
+
+## 4. Key features
+
+- **Structure-aware chunking:** Markdown is split along headings; lists, code blocks and small tables stay whole; every chunk carries its `source > heading path`.
+- **Small-to-big tables:** large tables are indexed one row at a time, and a matched row returns its whole table as context.
+- **Strict, cited answers:** at most 3 sentences, numbered sources, "I don't know" when the context lacks the answer.
+- **Output guard:** an answer with no real words or a repetition loop is replaced and counted in a metric.
+- **Measured improvement:** from 0/3 to **11/12** fully correct answers and from 27 s to **under 10 s** median latency on the same model and hardware.
+- **SLOs:** `POST /v1/ask` 99% non-5xx and 95% within 20 s, fast and medium burn-rate alerts to Discord via Project 1.
+- **Signed images and deploy PRs:** CI never holds cluster credentials; Argo CD deploys what a human merged.
+
+## 5. Technology stack
+
+| Layer | Tools (versions as pinned in this repository) |
+|---|---|
+| API | Python 3.12, FastAPI, httpx, prometheus-client, uvicorn |
+| Embeddings | Hugging Face Text Embeddings Inference `cpu-1.10`, model BAAI/bge-small-en-v1.5 |
+| Vector database | Qdrant v1.21.0 (unprivileged image) |
+| Model serving | llama.cpp server, Qwen2.5-1.5B-Instruct GGUF Q4_K_M, 3 threads, context 4096 |
+| Gateway | LiteLLM (`main-stable`, pinned by digest) |
+| Platform | AKS, Argo CD, Kustomize, kube-prometheus-stack, Kyverno (from Project 1) |
+| CI/CD | GitHub Actions, Docker Buildx, Trivy, GHCR, cosign (Sigstore, keyless) |
+| Testing | pytest, promtool, Kyverno CLI, ShellCheck, retrieval and full-answer evaluation |
+
+## 6. Architecture
 
 ```mermaid
 flowchart LR
-  user["Client / eval script"] -- "POST /v1/ask" --> rag["rag-api<br/>(FastAPI)"]
+  client["Client / eval script<br/>(port-forward)"] -- "POST /v1/ask" --> rag["rag-api<br/>FastAPI"]
+  agent["sre-agent<br/>(Project 1)"] -- "chat completions" --> gw
   rag -- "embed" --> tei["TEI<br/>bge-small-en-v1.5"]
-  rag -- "top-k search" --> qd[("Qdrant")]
+  rag -- "top-3 search" --> qd[("Qdrant")]
   rag -- "OpenAI API" --> gw["LiteLLM gateway<br/>model: chat-default"]
   gw --> llama["llama.cpp server<br/>Qwen2.5 1.5B Q4_K_M · CPU"]
-  gw -. "planned" .-> vllm["vLLM on GPU"]
-  prom["Prometheus / Grafana<br/>(aks-sre-platform)"] -. "scrapes /metrics" .-> rag
+  prom["Prometheus / Grafana / Alertmanager<br/>(Project 1)"] -. "scrapes /metrics" .-> rag
   prom -. "scrapes /metrics" .-> llama
-  argo["Argo CD"] -- "syncs gitops/llm-stack" --> rag
+  argo["Argo CD (Project 1)"] -- "syncs gitops/llm-stack" --> rag
+  gha["GitHub Actions"] -- "signed image" --> ghcr[("GHCR")]
+  gha -- "deploy PR (digest)" --> repo["this repository"]
+  repo --> argo
+  ghcr --> rag
 ```
 
-Everything runs in namespace `llm` on an optional, tainted **llm node pool** (1 × Standard_D4ds_v4, enabled with `TF_VAR_enable_llm_pool=true`). The pods are pinned to that pool: without it they stay Pending at no cost, so they never take CPU that Prometheus needs on the apps pool (an earlier fallback to the apps pool did exactly that on 24 Dec 2026).
+### Architecture explanation
 
-## Components
-
-| Component | Purpose | Status |
+| Component | Role | Notes |
 |---|---|---|
-| `rag-api/` | FastAPI service: ingest, search, ask with numbered sources; Prometheus metrics; 25 unit tests | ✅ built, deployed |
-| llama.cpp server | Qwen2.5 1.5B Instruct (Q4_K_M) on CPU, OpenAI-compatible, `--threads 3` | ✅ deployed |
-| LiteLLM | Gateway: one API key, one model name (`chat-default`) for every client | ✅ deployed |
-| TEI | Embeddings on CPU (BAAI/bge-small-en-v1.5) | ✅ deployed |
-| Qdrant | Vector database (emptyDir: data is re-ingested each session) | ✅ deployed |
-| Secure CI/CD (`rag-api.yaml`) | pytest → build → Trivy → push to GHCR with SBOM and provenance → cosign keyless signing → deploy PR pinning the digest | ✅ built |
-| Quality gate (`rag-quality.yaml`) | Real TEI + Qdrant on a GitHub runner; fails if retrieval drops below 75% | ✅ built |
-| Evaluation (`eval/`) | Retrieval and full-answer scoring; results written to `docs/results/` | ✅ built |
-| SLOs + dashboard | `/v1/ask`: 99% non-5xx and 95% within 20 s, multi-window burn-rate alerts (critical → Discord via aks-sre-platform), Grafana dashboard; alerts covered by promtool unit tests | ✅ built, unit-tested, **verified live** (both fast-burn alerts fired, Discord notified) |
-| Manifests CI (`manifests.yaml`) | Kustomize render, promtool check + alert unit tests, dashboard JSON check | ✅ built |
-| vLLM on GPU | Second backend behind the same gateway | ⏳ planned (needs GPU quota) |
+| `rag-api` | Ingest, search, ask; Prometheus metrics | Built in this repository; uid 10001, read-only root filesystem |
+| TEI | Embeddings | Batches of up to 32 inputs per request |
+| Qdrant | Vector database | emptyDir: documents are re-ingested each session |
+| llama.cpp | Model server, OpenAI-compatible, `/metrics` | Downloads the GGUF model at start into an emptyDir cache |
+| LiteLLM | Gateway, one API key and one model name for every client | Uses its bundled price list, so it needs no internet access |
+| llm node pool | 1 × Standard_D4ds_v4, tainted `workload=llm:NoSchedule` | Created by Project 1 with `TF_VAR_enable_llm_pool=true`. All pods are pinned to it: without the pool they stay Pending at no cost, so they never take CPU from Prometheus on the apps pool |
 
-## How the RAG pipeline works
+## 7. End-to-end workflow
 
-1. **Ingest:** Markdown is split along its headings; lists, code blocks and small tables stay whole, and every chunk is prefixed with its `source > heading path`. Embeddings are sent to TEI in batches of 32.
-2. **Small-to-big tables:** tables with more than 4 rows are indexed **one row at a time** for precise matching. A matched row returns its **whole table** as context, de-duplicated.
-3. **Retrieve:** the top 3 chunks from Qdrant.
-4. **Generate:** a strict prompt: answer only from the numbered context, copy exact values, at most 3 sentences, cite `[1]`, and say "I don't know" otherwise.
-5. **Guard:** output with no real words, or a repetition loop, is replaced with "I don't know: the model did not produce a usable answer." and counted in a metric.
+**A question:**
 
-## Engineering notes
+1. `POST /v1/ask` → rag-api embeds the question with TEI.
+2. Qdrant returns the top 3 chunks; a matched table row brings its whole table.
+3. rag-api sends a strict, numbered-context prompt to LiteLLM → llama.cpp.
+4. The output guard checks the answer; the response contains the answer, the numbered sources with scores, and token usage.
+5. Prometheus records the request, each stage's latency and the tokens.
 
-Problems found while building, and what was done about them:
+**A code change:**
 
-| Problem | How it showed up | Fix |
+```mermaid
+sequenceDiagram
+  autonumber
+  participant Dev as Engineer
+  participant CI as GitHub Actions
+  participant GHCR as GHCR + Rekor
+  participant Repo as this repository
+  participant Argo as Argo CD
+  participant Kyv as Kyverno
+  Dev->>Repo: push to main (rag-api/**)
+  CI->>CI: pytest, build, Trivy (fail on fixable HIGH/CRITICAL)
+  CI->>GHCR: push with SBOM + provenance, cosign keyless signature
+  CI->>Repo: pull request pinning the new digest
+  Dev->>Repo: review and merge
+  Repo->>Argo: sync gitops/llm-stack
+  Argo->>Kyv: new pod
+  Kyv->>GHCR: verify signature from this workflow on main
+  Kyv-->>Argo: admitted
+```
+
+## 8. Repository structure
+
+```
+rag-api/                 FastAPI service, Dockerfile, unit tests (pytest)
+  app/main.py            endpoints, prompt, output guard, metrics
+  app/chunking.py        Markdown-aware chunking and small-to-big tables
+  app/clients.py         TEI, Qdrant and LiteLLM clients
+  app/config.py          settings from environment variables
+eval/                    golden set (golden.yaml) and evaluation script (run_eval.py)
+gitops/llm-stack/        Kustomize stack deployed by Project 1's Argo CD: workloads, network policies,
+                         ServiceMonitors, SLO rules, Grafana dashboard; images pinned by digest
+gitops/tests/            promtool unit tests for the SLO alerts
+scripts/                 session-up.sh, demo.sh, llm-secret.sh, pin-images.sh
+docs/results/            every measured evaluation run and the comparison log
+docs/runbooks/           rag-api SLO runbook
+docs/postmortems/        LLM gateway game day (24 Dec 2026)
+.github/workflows/       rag-api (supply chain), rag-quality (quality gate), manifests (render + policy checks),
+                         unsigned-test-image (manual, for proving signature enforcement)
+```
+
+## 9. Prerequisites
+
+- A working [aks-sre-platform](https://github.com/ved2278/aks-sre-platform) setup (its sections 9 and 10): Azure subscription, Cloud Shell, Terraform state and the persistent layer. Both repositories cloned side by side in `~/projects/`.
+- **4 free vCPU of Dv4 quota** for the llm node pool (system 2 + apps 4 + llm 4 = the 10 vCPU trial quota).
+- For local development: Python 3.12 and Docker.
+- For the supply chain in a fork: GitHub Actions enabled, and the repository setting **Allow GitHub Actions to create and approve pull requests** turned on (Settings → Actions → General).
+
+## 10. Step-by-step setup
+
+```bash
+cd ~/projects
+git clone https://github.com/ved2278/aks-sre-platform.git
+git clone https://github.com/ved2278/llm-platform-k8s.git
+
+./llm-platform-k8s/scripts/session-up.sh   # cluster + llm pool, LiteLLM key, waits until all 5 deployments are ready
+./llm-platform-k8s/scripts/demo.sh         # ingest Project 1's docs and ask three questions
+
+# measure
+kubectl -n llm port-forward svc/rag-api 8081:80 &
+cd llm-platform-k8s
+python3 -m pip install -r eval/requirements.txt
+python3 eval/run_eval.py --mode retrieval --ingest --label my-run   # retrieval hit rate
+python3 eval/run_eval.py --mode full --label my-run                 # full answers (about 2 min on CPU)
+
+# always destroy when finished
+cd ~/projects/aks-sre-platform && ./scripts/down.sh
+```
+
+`session-up.sh` never destroys anything. The model download takes about 5–10 minutes on a new cluster. Results are written to `docs/results/<date>-<label>.{md,json}`.
+
+## 11. Local development
+
+**Unit tests (no services needed):**
+
+```bash
+cd rag-api
+python3 -m venv .venv && . .venv/bin/activate
+pip install -r requirements-dev.txt
+pytest -q            # 28 tests: chunking, endpoints, guard, metrics, upstream errors (all upstreams faked)
+```
+
+**Retrieval end to end with real TEI and Qdrant** (the same recipe the `rag-quality` workflow runs; no model needed):
+
+```bash
+docker run -d --name qdrant -p 6333:6333 qdrant/qdrant:v1.21.0
+docker run -d --name tei -p 8080:80 -e MODEL_ID=BAAI/bge-small-en-v1.5 ghcr.io/huggingface/text-embeddings-inference:cpu-1.10
+until curl -sf localhost:8080/health; do sleep 5; done           # first start downloads the model
+cd rag-api && EMBED_URL=http://localhost:8080 QDRANT_URL=http://localhost:6333 uvicorn app.main:app --port 8081 &
+cd .. && python3 eval/run_eval.py --mode retrieval --ingest --label local --out /tmp/results
+```
+
+`POST /v1/ask` also needs an OpenAI-compatible model endpoint: set `LLM_BASE_URL`, `LLM_MODEL` and `LLM_API_KEY` (section 18).
+
+## 12. Azure deployment
+
+Nothing in this repository creates Azure resources. Project 1's Terraform adds the llm node pool (`Standard_D4ds_v4`, Central India) when `TF_VAR_enable_llm_pool=true`, which `session-up.sh` sets, and removes it with the cluster in `down.sh`. Images live in GitHub Container Registry, not ACR, to avoid an idle registry charge.
+
+## 13. Kubernetes deployment
+
+Project 1's Argo CD Application `llm-platform` (sync wave 3) renders `gitops/llm-stack/` with Kustomize into namespace `llm`, through the least-privilege `workloads` AppProject: it may only create objects in `llm` and no cluster-scoped objects except the Namespace.
+
+| Object | Count |
+|---|---|
+| Deployments: qdrant, tei, llama, litellm, rag-api | 5 |
+| Services | 5, one per component |
+| ConfigMaps | 2: the LiteLLM config and the Grafana dashboard |
+| NetworkPolicies | 7: default deny, DNS, and one allow-list per component |
+| ServiceMonitors | rag-api and llama.cpp |
+| PrometheusRule | SLO recording rules and alerts |
+
+To deploy a change, commit it to `gitops/llm-stack/`; Argo CD applies it. To update third-party images, run `scripts/pin-images.sh` (keeps existing pins unless `REFRESH=1`) and commit the result.
+
+## 14. CI/CD
+
+| Workflow | Trigger | Steps |
 |---|---|---|
-| TEI accepts at most 32 inputs per request | The quality gate failed with 502 on ingest once chunks grew from 27 to 65 | Batched embedding calls; a unit test reproduces the limit |
-| Row chunks vs. whole tables | CI measured 0.833 → 0.917 → 0.833 across three chunking variants | Small-to-big retrieval: index rows, return the parent table |
-| 1.5B model repetition loop | One answer was `[1] [2] [3] [3] [3] …` until the token limit (28.6 s) | Output guard + `rag_degenerate_answers_total` metric; llama.cpp `--repeat-penalty 1.1`: the question now passes, worst-case latency 28.6 s → 13.1 s |
-| Grader too literal | "confirm the impact" failed against "confirm impact" | Accepted phrase added; both scores kept in the results log |
-| Metric label clash | SLO rules matched nothing in the first live test: the operator's `endpoint` target label renamed the app's `endpoint="/v1/ask"` to `exported_endpoint`; unit tests could not see it | Hot fix: `honorLabels: true`; then the label was renamed to `route` (matched route templates, so label values stay bounded) ([postmortem](docs/postmortems/2026-12-24-llm-gateway-partition.md)) |
-| Moving image tag | Re-pinning silently changed the llama.cpp digest | `pin-images.sh` keeps existing pins unless `REFRESH=1` |
+| `rag-api.yaml` | changes in `rag-api/**` | pytest → build → Trivy (fail on fixable HIGH/CRITICAL) → push to GHCR with SBOM and provenance (not on pull requests) → cosign keyless signing → pull request pinning the new tag and digest in `gitops/llm-stack/kustomization.yaml` |
+| `rag-quality.yaml` | changes in `rag-api/**` or `eval/**`, or manual | Real TEI + Qdrant as job services, the rag-api from the commit, retrieval eval on the golden set; fails below 75%. A manual run can read Project 1's docs from another branch (`docs_ref`), to test a docs change before it is merged |
+| `manifests.yaml` | every push and PR | Kustomize render, alert-rule extraction and dashboard JSON check, `promtool check rules` and unit tests, and every workload run through Project 1's enforced Kyverno policies with the Kyverno CLI (25 checks), ShellCheck |
+| `unsigned-test-image.yaml` | manual | Pushes a deliberately unsigned image under this name, to prove the cluster refuses it |
 
-## Security and supply chain
+No stored secrets: GHCR uses the built-in `GITHUB_TOKEN`, cosign uses GitHub's OIDC identity. All actions are pinned to commit SHAs. Pull requests opened with `GITHUB_TOKEN` do not start other workflows, so the manifests check on a deploy PR runs on the next push.
 
-- GitHub Actions pinned to **commit SHAs**; no stored registry or signing secrets (GITHUB_TOKEN and GitHub OIDC).
-- Images scanned by **Trivy** (fails on fixable HIGH/CRITICAL), pushed with **SBOM and provenance**, and **signed with cosign** (keyless).
-- Every image in `gitops/llm-stack/kustomization.yaml` is pinned **by digest**.
-- **Signatures are enforced, deploys are pull requests**: after signing, `rag-api.yaml` opens a PR that pins the new digest in Git; Argo CD rolls it out only after a human merges it, so CI never holds cluster credentials. In the cluster, aks-sre-platform's Kyverno `require-signed-images` policy admits a `ghcr.io/ved2278/` image only if it is referenced by digest and signed by this workflow on `main` (verified against the public Rekor log). The manual `unsigned-test-image` workflow pushes a deliberately unsigned image so that refusal can be proven live (aks-sre-platform `scripts/signed-images-check.sh`). The deploy PR needs the repository setting *Allow GitHub Actions to create and approve pull requests*; PRs opened with `GITHUB_TOKEN` do not start other workflows, so the manifests check runs on the next push.
-- rag-api runs as a non-root user with a read-only root filesystem and the RuntimeDefault seccomp profile.
-- **llama.cpp, TEI, Qdrant and LiteLLM run as uid 1000** too (Kyverno `require-run-as-nonroot` in aks-sre-platform), with all capabilities dropped and RuntimeDefault seccomp. Their caches and data live on emptyDir volumes made writable through `fsGroup`; Qdrant uses its official `-unprivileged` image; TEI listens on 8080 (the Service still exposes port 80). **Verified live 24 Dec 2026:** all 5 llm pods Running with 0 restarts, `id` shows uid 1000 (rag-api uid 10001), Kyverno reports 0 failures, network-policy checks 11/11, and the eval is unchanged: source hit rate 0.917, p50 3.29 s once warm.
-- **Admission policies checked in CI**: every push renders the stack and runs aks-sre-platform's 5 enforced Kyverno policies against each workload with the Kyverno CLI (`.github/scripts/kyverno_pods.py`), so a manifest that would be refused in the cluster fails the build first.
-- **Least-privilege Argo CD project**: aks-sre-platform deploys this repo through its `workloads` AppProject, so it can only create objects in namespace `llm` and no cluster-scoped objects except the Namespace (verified live 25 Dec 2026 in aks-sre-platform).
-- The gateway key is a Kubernetes Secret created at session start (`scripts/llm-secret.sh`), never stored in Git.
-- **Default-deny NetworkPolicies** (`gitops/llm-stack/networkpolicies.yaml`): only rag-api → TEI/Qdrant/LiteLLM, LiteLLM → llama.cpp, Prometheus → metrics, DNS, and model downloads (HTTPS) for TEI and llama.cpp are allowed. LiteLLM uses its bundled price list, so it needs no internet access. **Verified live 24 Dec 2026** with aks-sre-platform's `scripts/netpol-check.sh`: pods from other namespaces, or without the rag-api label, cannot reach Qdrant or llama.cpp; the eval still scores 0.917 (source hit rate, same as before) and all Prometheus targets stay up.
+## 15. Monitoring and observability
 
-## Metrics
-
-rag-api exposes `/metrics`, scraped by a ServiceMonitor (llama.cpp metrics are scraped too):
+rag-api exposes `/metrics`, scraped by a ServiceMonitor (llama.cpp's metrics are scraped too):
 
 | Metric | Meaning |
 |---|---|
@@ -107,7 +249,7 @@ rag-api exposes `/metrics`, scraped by a ServiceMonitor (llama.cpp metrics are s
 | `rag_llm_tokens_total{kind}` | Prompt and completion tokens |
 | `rag_degenerate_answers_total` | Model outputs replaced by the guard |
 
-### SLOs and alerts (`gitops/llm-stack/slo-rules.yaml`)
+**SLOs and alerts** (`gitops/llm-stack/slo-rules.yaml`):
 
 | SLO / signal | Target | Alerts |
 |---|---|---|
@@ -115,54 +257,125 @@ rag-api exposes `/metrics`, scraped by a ServiceMonitor (llama.cpp metrics are s
 | Latency of `POST /v1/ask` | 95% within 20 s (budget 5%) | Fast burn 14.4×: **critical**; slow burn 6×: warning |
 | Answers replaced by the guard | under 5% per hour | warning (a quality signal, not an SLO) |
 
-Targets fit a 1.5B model on 3 CPU threads (run 4: p50 9.7 s, max 13.1 s). Critical alerts carry an `slo` label, so the aks-sre-platform Alertmanager sends them to Discord, and every alert links to the [runbook](docs/runbooks/rag-api-slo.md). Each alert has a promtool unit test (`gitops/tests/rag-api-slo-test.yaml`) that feeds synthetic traffic, such as 30% upstream errors or every answer over 20 s, and checks that the right alert fires with the right labels. On 24 Dec a live game day blocked the LLM gateway with a NetworkPolicy: after fixing a label clash the unit tests could not see, both fast-burn alerts fired at 100% error and slow ratios and reached Discord ([postmortem](docs/postmortems/2026-12-24-llm-gateway-partition.md)). The dashboard **RAG API · SLOs, latency and quality** shows SLO status, latency percentiles, per-stage latency, traffic and tokens.
+Targets fit a 1.5B model on 3 CPU threads (run 4: p50 9.7 s, max 13.1 s). Critical alerts carry an `slo` label, so Project 1's Alertmanager sends them to Discord; every alert links to the [runbook](docs/runbooks/rag-api-slo.md). The Grafana dashboard **RAG API · SLOs, latency and quality** shows SLO status, latency percentiles, per-stage latency, traffic and tokens.
 
-## RAG API
+## 16. Security
 
-| Endpoint | What it does |
-|---|---|
-| `POST /v1/ingest` | Chunks documents, embeds them, stores vectors and text in Qdrant |
-| `POST /v1/search` | Retrieval only, no LLM (used by the eval and the CI gate) |
-| `POST /v1/ask` | Retrieves context and answers with numbered sources |
-| `GET /metrics` | Prometheus metrics |
-| `GET /healthz` | Liveness |
+- **Data stays in the cluster:** embeddings, vectors and generation are all self-hosted.
+- **Non-root everywhere:** rag-api runs as uid 10001 with a read-only root filesystem; llama.cpp, TEI, Qdrant and LiteLLM run as uid 1000; all capabilities dropped, RuntimeDefault seccomp. Caches and data are emptyDir volumes made writable through `fsGroup`.
+- **Default-deny NetworkPolicies** (`gitops/llm-stack/networkpolicies.yaml`): only rag-api → TEI/Qdrant/LiteLLM, LiteLLM → llama.cpp, Project 1's sre-agent → LiteLLM, Prometheus → metrics, DNS, and HTTPS model downloads for TEI and llama.cpp.
+- **Secrets:** the LiteLLM master key is generated at session start (`scripts/llm-secret.sh`) as a Kubernetes Secret, never in Git.
+- **Admission policies checked before merge:** CI runs every workload through Project 1's Kyverno policies, so a manifest the cluster would refuse fails the build first.
+- **Supply chain:** actions pinned to SHAs; images by digest; Trivy; SBOM and provenance; cosign keyless signing; in the cluster, Kyverno `require-signed-images` admits a `ghcr.io/ved2278/` image only if it is referenced by digest and signed by this repository's `rag-api` workflow on `main` (checked against the public Rekor log).
+- **Prompt safety:** the model answers only from the numbered context; the guard replaces unusable output.
 
-## Running it
+## 17. Results and evidence
 
-The cluster is created per session and destroyed afterwards: about ₹60/hour with the llm pool, ₹0 when destroyed.
+The test corpus is Project 1's README, runbook and postmortem. The golden set has 12 questions with automatic grading (`eval/golden.yaml`).
 
-```bash
-./scripts/session-up.sh                       # cluster + llm pool; waits until the stack is Healthy
-./scripts/demo.sh                             # ingest the platform docs and ask questions
-kubectl -n llm port-forward svc/rag-api 8081:80 &
-python3 eval/run_eval.py --mode retrieval --ingest --label my-run
-python3 eval/run_eval.py --mode full --label my-run
-cd ~/projects/aks-sre-platform && ./scripts/down.sh   # always destroy when finished
-```
+| Run | Change | Retrieval | Fully correct answers | Latency p50 |
+|---|---|---|---|---|
+| Baseline | Qwen2.5 1.5B on CPU, 180-word chunks, top_k 4 | not measured | 0 / 3 (hand-graded) | 27 s |
+| 2 | Chunk by Markdown structure, top_k 3, stricter prompt | 10 / 12 (83%) | **10 / 12 (83%)** | **7.9 s** |
+| 3c | Small-to-big table retrieval | **11 / 12 (92%)** | 10 / 12 (83%) | 8.5 s |
+| 4 | llama.cpp `--repeat-penalty 1.1` + output guard | 11 / 12 (92%) | **11 / 12 (92%)** | 9.7 s (max 13.1 s, was 28.6 s) |
 
-Unit tests, no cluster needed:
+- Same model and hardware throughout: the gains came from retrieval and prompt design, mainly by sending fewer, more relevant tokens to a CPU-bound model.
+- Retrieval scores match between the CI gate and the cluster (0.917 in both).
+- The one remaining failure is a wording gap between a question and the docs; the model answers "I don't know" rather than guessing. The golden questions were **not** reworded to make them pass.
+- Full log, failures and every grading change: [docs/results/2026-12-23-comparison.md](docs/results/2026-12-23-comparison.md).
 
-```bash
-cd rag-api && pip install -r requirements-dev.txt && pytest -q
-```
+**Verified live:**
 
-## Limitations
+| Date | Demonstration | Result |
+|---|---|---|
+| 24 Dec 2026 | Non-root and network policies | All 5 pods Running with 0 restarts; Kyverno 0 failures; network-policy checks 11/11; eval unchanged (0.917) |
+| 24 Dec 2026 | Game day: LLM gateway blocked by a NetworkPolicy | Both fast-burn alerts fired and reached Discord after a metric-label clash was fixed; re-run: 117 errors, all returned in under 10 s (was 60 s) ([postmortem](docs/postmortems/2026-12-24-llm-gateway-partition.md)) |
+| 27 Dec 2026 | Signed images and deploy PRs | CI built, scanned, signed and opened [deploy PR #5](https://github.com/ved2278/llm-platform-k8s/pull/5); after the merge Kyverno admitted the new digest after checking its signature; an unsigned image was refused (Project 1 `signed-images-check.sh` 6/6) |
+| 27 Dec 2026 | Used by Project 1's AI incident agent | The agent's diagnosis came from this model; it opened a correct revert PR ([aks-sre-platform #26](https://github.com/ved2278/aks-sre-platform/pull/26)) |
+
+There is no permanent live demo: the cluster is created per session. Dashboard screenshots are not in the repository; the numbers above come from the evaluation files, Prometheus and the check scripts.
+
+## 18. Configuration and environment variables
+
+rag-api reads its settings from the environment (`rag-api/app/config.py`):
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `EMBED_URL` | `http://tei.llm.svc.cluster.local` | TEI address |
+| `QDRANT_URL` | `http://qdrant.llm.svc.cluster.local:6333` | Qdrant address |
+| `LLM_BASE_URL` | `http://litellm.llm.svc.cluster.local:4000/v1` | OpenAI-compatible endpoint |
+| `LLM_MODEL` | `chat-default` | Model name at the gateway |
+| `LLM_API_KEY` | empty (set from the `litellm-master-key` Secret in the cluster) | Gateway key |
+| `COLLECTION` | `docs` | Qdrant collection |
+| `TOP_K` | `3` | Chunks sent to the model |
+| `CHUNKER` | `markdown` | `markdown` or `words` |
+| `CHUNK_WORDS`, `CHUNK_OVERLAP` | `220`, `30` | Chunk size |
+| `EMBED_BATCH` | `32` | TEI's per-request limit |
+| `MAX_TOKENS` | `256` | Answer length |
+| `UPSTREAM_TIMEOUT_S`, `UPSTREAM_CONNECT_TIMEOUT_S` | `60`, `5` | Fail fast when an upstream is unreachable |
+
+`eval/run_eval.py` options: `--url` (default `http://localhost:8081`), `--mode retrieval|full`, `--ingest`, `--top-k`, `--min-score`, `--label`, `--out`, `--docs-ref`.
+
+## 19. Troubleshooting
+
+| Symptom | Cause | Fix |
+|---|---|---|
+| llm pods Pending | The llm node pool is off | Start with `scripts/session-up.sh` (sets `TF_VAR_enable_llm_pool=true`) |
+| `llm-platform` Healthy takes 10+ minutes | llama.cpp and TEI download their models at start | Wait; `session-up.sh` waits up to 25 minutes |
+| `demo.sh`: "rag-api not reachable" | Stack not ready, or a port-forward already on 8081 | `kubectl -n llm get pods`; stop other port-forwards |
+| Ingest fails with 502 | TEI accepts at most 32 inputs per request | Keep `EMBED_BATCH=32` |
+| An answer like `[3] [3] [3] …` | 1.5B model repetition loop | `--repeat-penalty 1.1` and the output guard (already set) |
+| SLO rules match nothing | The operator renamed the app's `endpoint` label to `exported_endpoint` | Fixed: the label is now `route` |
+| Deploy PR not opened by CI | Repository setting missing | Enable *Allow GitHub Actions to create and approve pull requests* |
+| Pod refused: "must be signed by the llm-platform-k8s rag-api workflow on main" | Image not built by this workflow on `main`, or referenced by tag | Deploy only through the CI deploy PR (digest-pinned) |
+| Re-pinning changed a digest unexpectedly | Moving upstream tag | `pin-images.sh` keeps existing pins unless `REFRESH=1` |
+
+## 20. Testing
+
+| Level | What | Where |
+|---|---|---|
+| Unit | 28 pytest tests with faked upstreams | `rag-api/tests/` |
+| Quality | Retrieval gate on every rag-api or eval change; full-answer eval on the cluster | `rag-quality.yaml`, `eval/` |
+| Alerts | promtool unit tests: each alert fires on its failure (for example 30% upstream errors or every answer over 20 s) with the right labels | `gitops/tests/rag-api-slo-test.yaml` |
+| Policy | Every rendered workload against Project 1's enforced Kyverno policies | `manifests.yaml` |
+| Image | Trivy, signature verification at admission | `rag-api.yaml`, Project 1 |
+| Live | Game day, network-policy checks, signed-images check | Project 1 scripts |
+
+## 21. Cost
+
+| Item | While running | When destroyed |
+|---|---|---|
+| Project 1's cluster (system + apps nodes, load balancer) | ≈ ₹37/hour | ₹0 |
+| llm node pool, 1 × Standard_D4ds_v4 | ≈ ₹22.67/hour | ₹0 |
+| **Total with the llm pool** | **≈ ₹60/hour** | **₹0** |
+| GHCR images, GitHub Actions | free for public repositories | free |
+
+A 2-hour LLM session costs about ₹120. A GPU node was not an option on the free trial (no quota) and would cost many times more per hour.
+
+## 22. Limitations and future improvements
+
+**Limitations**
 
 - A 1.5B model on 3 CPU threads: answers take about 5–15 s, and it sometimes fails on longer contexts.
 - The golden set is 12 questions on 3 documents: good for catching regressions, too small to claim general accuracy.
 - Qdrant and the model cache use emptyDir, so data and the model are reloaded on every cluster rebuild.
-- One replica of each component; no autoscaling and no high availability.
+- One replica of each component; no autoscaling or high availability.
+- Third-party containers have readiness probes but no liveness probes; the rag-api base image is pinned by tag (Trivy scans every build).
 
-## Roadmap
+**Future improvements**
 
-- [x] Measure the repeat-penalty change on the cluster (run 4: 11/12, max latency 13.1 s)
-- [x] SLOs (latency, error rate) with burn-rate alerts, unit-tested with promtool
-- [x] Grafana dashboard for SLOs and RAG stage metrics
-- [x] SLO alerts verified live: network partition to the gateway fired both fast-burn alerts ([postmortem](docs/postmortems/2026-12-24-llm-gateway-partition.md))
-- [x] Metric label renamed `endpoint` → `route`; 5 s upstream connect timeout (fail fast); [runbook](docs/runbooks/rag-api-slo.md) linked from every alert (postmortem actions 2, 4, 5)
-- [x] Re-ran the gateway game day: 117 errors, 100% returned in under 10 s (was 60 s), availability alert only ([postmortem](docs/postmortems/2026-12-24-llm-gateway-partition.md))
-- [x] **Signed-image enforcement and deploy PRs** (see "Security and supply chain"). **Verified live 27 Dec 2026:** a CI run built, scanned, signed and opened deploy PR #5; after the merge the new digest ran in the cluster, admitted by Kyverno's signature check, and an unsigned image pushed by `unsigned-test-image` was refused (aks-sre-platform `signed-images-check.sh` 6/6)
-- [ ] vLLM backend on GPU behind the same LiteLLM gateway: **out of scope on this subscription**. The Azure free trial has no GPU quota, so the model runs on CPU; LiteLLM keeps the API the same, so a vLLM backend can be added as one more model entry when a GPU is available
+- A vLLM backend on GPU behind the same LiteLLM gateway, when a subscription with GPU quota is available.
+- A larger golden set and an LLM-as-judge score next to the exact-match grading.
+- Persistent storage for Qdrant and the model cache, and more than one replica.
+- Liveness probes for the third-party components and a digest-pinned base image.
+- Dashboard screenshots captured during the next live session.
+
+## 23. Links
+
+- Repository: https://github.com/ved2278/llm-platform-k8s
+- Platform (Project 1): https://github.com/ved2278/aks-sre-platform
+- Live demo: none permanent (the cluster is created per session)
 
 ---
 Built by **Ved Prakash** · [GitHub](https://github.com/ved2278) · [LinkedIn](https://linkedin.com/in/ved2278)
