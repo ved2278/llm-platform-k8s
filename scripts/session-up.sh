@@ -5,6 +5,7 @@ set -euo pipefail
 cd ~/projects/aks-sre-platform
 TF_VAR_enable_llm_pool=true ./scripts/up.sh
 ~/projects/llm-platform-k8s/scripts/llm-secret.sh
+./scripts/agent-secrets.sh   # give Project 1's AI incident agent the LiteLLM key (it is created just above)
 
 echo "Waiting for Argo CD to create the llm-platform app..."
 for _ in $(seq 1 60); do kubectl -n argocd get application llm-platform >/dev/null 2>&1 && break; sleep 10; done
