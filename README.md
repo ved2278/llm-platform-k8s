@@ -161,7 +161,7 @@ cd rag-api && pip install -r requirements-dev.txt && pytest -q
 - [x] SLO alerts verified live: network partition to the gateway fired both fast-burn alerts ([postmortem](docs/postmortems/2026-12-24-llm-gateway-partition.md))
 - [x] Metric label renamed `endpoint` → `route`; 5 s upstream connect timeout (fail fast); [runbook](docs/runbooks/rag-api-slo.md) linked from every alert (postmortem actions 2, 4, 5)
 - [x] Re-ran the gateway game day: 117 errors, 100% returned in under 10 s (was 60 s), availability alert only ([postmortem](docs/postmortems/2026-12-24-llm-gateway-partition.md))
-- [ ] **Signed-image enforcement and deploy PRs** (see "Security and supply chain"): built; live check pending
+- [x] **Signed-image enforcement and deploy PRs** (see "Security and supply chain"). **Verified live 27 Dec 2026:** a CI run built, scanned, signed and opened deploy PR #5; after the merge the new digest ran in the cluster, admitted by Kyverno's signature check, and an unsigned image pushed by `unsigned-test-image` was refused (aks-sre-platform `signed-images-check.sh` 6/6)
 - [ ] vLLM backend on GPU behind the same LiteLLM gateway: **out of scope on this subscription**. The Azure free trial has no GPU quota, so the model runs on CPU; LiteLLM keeps the API the same, so a vLLM backend can be added as one more model entry when a GPU is available
 
 ---
