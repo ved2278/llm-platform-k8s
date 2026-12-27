@@ -283,7 +283,7 @@ The test corpus is Project 1's README, runbook and postmortem, pinned to one com
 - Same model and hardware throughout: the gains came from retrieval and prompt design, mainly by sending fewer, more relevant tokens to a CPU-bound model.
 - Retrieval scores match between the CI gate and the cluster (0.917 in both).
 - The one remaining failure is a wording gap between a question and the docs; the model answers "I don't know" rather than guessing. The golden questions were **not** reworded to make them pass.
-- **Corpus sensitivity (27 Dec 2026):** against Project 1's rewritten docs (the README now makes 3× more chunks, many of them short table rows) retrieval fell from 0.917 to **0.75** with no code change: the extra README chunks pushed the right runbook and postmortem chunks out of the top 3 for three questions. That is why the corpus is now pinned, and why `docs_ref` exists: a docs change can be measured before it is merged.
+- **Corpus sensitivity (measured 27 Dec 2026):** with the same code, retrieval on nine versions of Project 1's docs from 24 to 27 Dec scored between **0.75 and 0.917**, rising and falling as sections were added (0.917, 0.833, 0.917, 0.75 …), and the failing questions changed between versions. Growing documents put more competing chunks in front of the one that holds the answer; with top 3 retrieval and a small model, a new section anywhere can push it out. So the corpus is pinned to the 24 Dec version (`6936879`), which reproduces the recorded 0.917, and `docs_ref` measures any other version before it is merged. Making retrieval robust to that drift (a re-ranker, hybrid keyword + vector search, or top 5) is the next quality step.
 - Full log, failures and every grading change: [docs/results/2026-12-23-comparison.md](docs/results/2026-12-23-comparison.md).
 
 **Verified live:**
@@ -368,6 +368,7 @@ A 2-hour LLM session costs about ₹120. A GPU node was not an option on the fre
 
 - A vLLM backend on GPU behind the same LiteLLM gateway, when a subscription with GPU quota is available.
 - A larger golden set and an LLM-as-judge score next to the exact-match grading.
+- Retrieval that holds up as the documents grow: a re-ranker, hybrid keyword + vector search, or a larger top-k, measured against the current docs with `docs_ref`.
 - Persistent storage for Qdrant and the model cache, and more than one replica.
 - Liveness probes for the third-party components and a digest-pinned base image.
 - Dashboard screenshots captured during the next live session.
