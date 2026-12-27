@@ -1,6 +1,7 @@
 # Zero-trust networking for the llm namespace (Cilium enforces Kubernetes NetworkPolicy).
 # Default: deny all traffic in and out. Then allow only the paths the RAG request actually uses:
 #   rag-api -> tei:80, qdrant:6333, litellm:4000 ; litellm -> llama:8080
+#   sre-agent (namespace sre-agent, Project 1's AI incident agent) -> litellm:4000
 #   Prometheus (namespace observability) -> rag-api:8080, llama:8080 (metrics)
 #   tei and llama -> internet :443 (model download from Hugging Face at start-up)
 #   every pod -> kube-dns :53
@@ -74,6 +75,11 @@ spec:
   policyTypes: [Ingress, Egress]
   ingress:
     - from: [ { podSelector: { matchLabels: { app: rag-api } } } ]
+      ports: [ { protocol: TCP, port: 4000 } ]
+    # Project 1's AI incident agent (aks-sre-platform: gitops/manifests/sre-agent) asks the model for diagnoses
+    - from:
+        - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: sre-agent } }
+          podSelector: { matchLabels: { app: sre-agent } }
       ports: [ { protocol: TCP, port: 4000 } ]
   egress:
     - to: [ { podSelector: { matchLabels: { app: llama } } } ]
