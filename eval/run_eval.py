@@ -43,15 +43,17 @@ def main() -> int:
     ap.add_argument("--top-k", type=int, default=3)
     ap.add_argument("--min-score", type=float, default=0.0, help="fail if hit rate / accuracy is below this")
     ap.add_argument("--out", default=str(ROOT / "docs" / "results"))
-    ap.add_argument("--docs-ref", default="main",
-                    help="branch or commit of aks-sre-platform to fetch the golden docs from (to test a docs change before merging it)")
+    ap.add_argument("--docs-ref", default=None,
+                    help="branch or commit of aks-sre-platform to fetch the golden docs from "
+                         "(default: docs_ref in eval/golden.yaml, a pinned commit)")
     a = ap.parse_args()
 
     gold = yaml.safe_load(open(ROOT / "eval" / "golden.yaml"))
     http = httpx.Client(base_url=a.url, timeout=180)
 
     if a.ingest:
-        urls = {name: doc_url(url, a.docs_ref) for name, url in gold["docs"].items()}
+        ref = a.docs_ref or str(gold.get("docs_ref", "main"))
+        urls = {name: doc_url(url, ref) for name, url in gold["docs"].items()}
         print("docs:", ", ".join(urls.values()))
         docs = [{"source": name, "text": httpx.get(url, timeout=30, follow_redirects=True).raise_for_status().text}
                 for name, url in urls.items()]

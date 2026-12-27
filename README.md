@@ -231,7 +231,7 @@ To deploy a change, commit it to `gitops/llm-stack/`; Argo CD applies it. To upd
 | Workflow | Trigger | Steps |
 |---|---|---|
 | `rag-api.yaml` | changes in `rag-api/**` | pytest → build → Trivy (fail on fixable HIGH/CRITICAL) → push to GHCR with SBOM and provenance (not on pull requests) → cosign keyless signing → pull request pinning the new tag and digest in `gitops/llm-stack/kustomization.yaml` |
-| `rag-quality.yaml` | changes in `rag-api/**` or `eval/**`, or manual | Real TEI + Qdrant as job services, the rag-api from the commit, retrieval eval on the golden set; fails below 75%. A manual run can read Project 1's docs from another branch (`docs_ref`), to test a docs change before it is merged |
+| `rag-quality.yaml` | changes in `rag-api/**` or `eval/**`, or manual | Real TEI + Qdrant as job services, the rag-api from the commit, retrieval eval on the golden set against the pinned corpus; fails below 75%. A manual run can read Project 1's docs from another branch or commit (`docs_ref`), to measure a docs change before it is merged |
 | `manifests.yaml` | every push and PR | Kustomize render, alert-rule extraction and dashboard JSON check, `promtool check rules` and unit tests, and every workload run through Project 1's enforced Kyverno policies with the Kyverno CLI (25 checks), ShellCheck |
 | `unsigned-test-image.yaml` | manual | Pushes a deliberately unsigned image under this name, to prove the cluster refuses it |
 
@@ -271,7 +271,7 @@ Targets fit a 1.5B model on 3 CPU threads (run 4: p50 9.7 s, max 13.1 s). Critic
 
 ## 17. Results and evidence
 
-The test corpus is Project 1's README, runbook and postmortem. The golden set has 12 questions with automatic grading (`eval/golden.yaml`).
+The test corpus is Project 1's README, runbook and postmortem, pinned to one commit (`docs_ref` in `eval/golden.yaml`) so that scores stay comparable. The golden set has 12 questions with automatic grading.
 
 | Run | Change | Retrieval | Fully correct answers | Latency p50 |
 |---|---|---|---|---|
@@ -283,6 +283,7 @@ The test corpus is Project 1's README, runbook and postmortem. The golden set ha
 - Same model and hardware throughout: the gains came from retrieval and prompt design, mainly by sending fewer, more relevant tokens to a CPU-bound model.
 - Retrieval scores match between the CI gate and the cluster (0.917 in both).
 - The one remaining failure is a wording gap between a question and the docs; the model answers "I don't know" rather than guessing. The golden questions were **not** reworded to make them pass.
+- **Corpus sensitivity (27 Dec 2026):** against Project 1's rewritten docs (the README now makes 3× more chunks, many of them short table rows) retrieval fell from 0.917 to **0.75** with no code change: the extra README chunks pushed the right runbook and postmortem chunks out of the top 3 for three questions. That is why the corpus is now pinned, and why `docs_ref` exists: a docs change can be measured before it is merged.
 - Full log, failures and every grading change: [docs/results/2026-12-23-comparison.md](docs/results/2026-12-23-comparison.md).
 
 **Verified live:**
@@ -315,7 +316,7 @@ rag-api reads its settings from the environment (`rag-api/app/config.py`):
 | `MAX_TOKENS` | `256` | Answer length |
 | `UPSTREAM_TIMEOUT_S`, `UPSTREAM_CONNECT_TIMEOUT_S` | `60`, `5` | Fail fast when an upstream is unreachable |
 
-`eval/run_eval.py` options: `--url` (default `http://localhost:8081`), `--mode retrieval|full`, `--ingest`, `--top-k`, `--min-score`, `--label`, `--out`, `--docs-ref`.
+`eval/run_eval.py` options: `--url` (default `http://localhost:8081`), `--mode retrieval|full`, `--ingest`, `--top-k`, `--min-score`, `--label`, `--out`, `--docs-ref` (default: the commit pinned in `eval/golden.yaml`).
 
 ## 19. Troubleshooting
 

@@ -1,6 +1,10 @@
 # Golden set: questions about the aks-sre-platform docs, with the facts a correct answer must contain.
 # must_include: list of groups; every group must match (any one alternative per group, case-insensitive).
 # sources: at least one retrieved chunk must come from one of these documents.
+# The corpus is pinned to one aks-sre-platform commit, so scores stay comparable when Project 1's docs change.
+# (Its 27 Dec 2026 docs rewrite alone moved retrieval from 0.917 to 0.75, with no code change.)
+# Test another version with run_eval.py --docs-ref <branch|sha> or the rag-quality workflow's docs_ref input.
+docs_ref: b77f152409bdf90f0a06497c1de743b741bcdffd
 docs:
   README.md: https://raw.githubusercontent.com/ved2278/aks-sre-platform/main/README.md
   runbook.md: https://raw.githubusercontent.com/ved2278/aks-sre-platform/main/docs/runbooks/podinfo-availability.md
