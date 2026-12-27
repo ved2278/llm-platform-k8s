@@ -1,5 +1,8 @@
-# Test -> build -> scan (Trivy) -> push to GHCR -> sign (cosign keyless).
+# Test -> build -> scan (Trivy) -> push to GHCR -> sign (cosign keyless) -> open a deploy PR.
 # No stored secrets: GHCR uses the built-in GITHUB_TOKEN, cosign uses GitHub's OIDC identity.
+# Deploying is a pull request that pins the new digest in Git; Argo CD rolls it out after a human merges it,
+# and Kyverno (aks-sre-platform: require-signed-images) only admits the image if this workflow signed it.
+# CI never holds cluster credentials.
 name: rag-api
 
 on:
@@ -35,6 +38,8 @@ jobs:
   build-scan-push-sign:
     needs: test
     runs-on: ubuntu-latest
+    outputs:
+      digest: ${{ steps.push.outputs.digest }}
     permissions:
       contents: read
       packages: write   # push to GHCR
@@ -100,3 +105,49 @@ jobs:
           echo "### Image published and signed" >> "$GITHUB_STEP_SUMMARY"
           echo "\`${IMAGE}@${DIGEST}\`" >> "$GITHUB_STEP_SUMMARY"
           echo "Verify: \`cosign verify ${IMAGE}@${DIGEST} --certificate-identity-regexp 'https://github.com/${{ github.repository }}/.*' --certificate-oidc-issuer https://token.actions.githubusercontent.com\`" >> "$GITHUB_STEP_SUMMARY"
+
+  propose-deploy:
+    # Pin the signed digest in Git through a pull request. Needs the repository setting
+    # "Allow GitHub Actions to create and approve pull requests" (Settings -> Actions -> General).
+    needs: build-scan-push-sign
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Pin the new digest in gitops/llm-stack/kustomization.yaml
+        env:
+          DIGEST: ${{ needs.build-scan-push-sign.outputs.digest }}
+          TAG: sha-${{ github.sha }}
+        run: |
+          python3 - <<'PY'
+          import os, re, sys
+          p = "gitops/llm-stack/kustomization.yaml"
+          s = open(p).read()
+          block = re.compile(r'(  - name: ghcr\.io/ved2278/rag-api\n    newTag: )"[^"]*"(\n    digest: )\S+')
+          if not block.search(s):
+              sys.exit("rag-api image block not found in " + p)
+          s = block.sub(lambda m: m.group(1) + '"' + os.environ["TAG"] + '"' + m.group(2) + os.environ["DIGEST"], s)
+          open(p, "w").write(s)
+          PY
+          git diff --stat
+      - name: Open the deploy pull request
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          DIGEST: ${{ needs.build-scan-push-sign.outputs.digest }}
+          SHORT: ${{ github.sha }}
+        run: |
+          if git diff --quiet; then echo "Digest already pinned: nothing to deploy"; exit 0; fi
+          BRANCH="deploy/rag-api-${SHORT:0:7}"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -b "$BRANCH"
+          git commit -qam "deploy: rag-api ${SHORT:0:7} (${DIGEST:7:12})"
+          git push -q origin "$BRANCH"
+          gh pr create --base main --head "$BRANCH" --title "deploy: rag-api ${SHORT:0:7}" --body "Pins \`ghcr.io/ved2278/rag-api@${DIGEST}\`, built, scanned and signed (cosign keyless) by run ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}.
+
+          Merging lets Argo CD roll it out; Kyverno admits the pod only if this signature verifies.
+
+          Verify yourself: \`cosign verify ghcr.io/ved2278/rag-api@${DIGEST} --certificate-identity-regexp '^https://github.com/ved2278/llm-platform-k8s/.github/workflows/rag-api.yaml@refs/heads/main\$' --certificate-oidc-issuer https://token.actions.githubusercontent.com\`"

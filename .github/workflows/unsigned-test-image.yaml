@@ -1,0 +1,28 @@
+# Pushes ghcr.io/ved2278/rag-api:unsigned-test: a plain busybox image with NO signature, so
+# aks-sre-platform/scripts/signed-images-check.sh can prove Kyverno refuses unsigned images of ours.
+# Manual only. It is never deployed (nothing in Git references it).
+name: unsigned-test-image
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  push-unsigned:
+    runs-on: ubuntu-latest
+    permissions:
+      packages: write
+    steps:
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Push an unsigned image under our name
+        run: |
+          docker pull -q busybox:1.37
+          docker tag busybox:1.37 ghcr.io/${{ github.repository_owner }}/rag-api:unsigned-test
+          docker push -q ghcr.io/${{ github.repository_owner }}/rag-api:unsigned-test
+          echo "Pushed ghcr.io/${{ github.repository_owner }}/rag-api:unsigned-test (deliberately not signed)" >> "$GITHUB_STEP_SUMMARY"
