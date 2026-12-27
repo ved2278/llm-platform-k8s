@@ -145,7 +145,12 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git checkout -b "$BRANCH"
           git commit -qam "deploy: rag-api ${SHORT:0:7} (${DIGEST:7:12})"
-          git push -q origin "$BRANCH"
+          # Rerunnable: the deploy branch belongs to this workflow, so a rerun (or a second run for the same
+          # commit) overwrites it with its own freshly signed digest, and an open PR is reused.
+          git push -q --force origin "$BRANCH"
+          if [ -n "$(gh pr list --head "$BRANCH" --state open --json number -q '.[].number')" ]; then
+            echo "Deploy PR for $BRANCH already open: updated it with ${DIGEST}"; exit 0
+          fi
           gh pr create --base main --head "$BRANCH" --title "deploy: rag-api ${SHORT:0:7}" --body "Pins \`ghcr.io/ved2278/rag-api@${DIGEST}\`, built, scanned and signed (cosign keyless) by run ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}.
 
           Merging lets Argo CD roll it out; Kyverno admits the pod only if this signature verifies.
