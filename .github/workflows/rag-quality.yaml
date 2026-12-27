@@ -12,9 +12,9 @@ on:
   workflow_dispatch:
     inputs:
       docs_ref:
-        description: "aks-sre-platform branch or commit to read the golden docs from (test a docs change before merging it)"
+        description: "aks-sre-platform branch or commit to read the golden docs from (empty: the commit pinned in eval/golden.yaml)"
         required: false
-        default: main
+        default: ""
 
 permissions:
   contents: read
@@ -54,8 +54,8 @@ jobs:
 
       - name: Retrieval eval (gate at 75%)
         env:
-          DOCS_REF: ${{ inputs.docs_ref || 'main' }}
-        run: python eval/run_eval.py --mode retrieval --ingest --label ci --min-score 0.75 --out /tmp/results --docs-ref "$DOCS_REF"
+          DOCS_REF: ${{ inputs.docs_ref }}
+        run: python eval/run_eval.py --mode retrieval --ingest --label ci --min-score 0.75 --out /tmp/results ${DOCS_REF:+--docs-ref "$DOCS_REF"}
 
       - name: Publish results
         if: always()
