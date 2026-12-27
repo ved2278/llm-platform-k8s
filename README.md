@@ -54,7 +54,7 @@ Everything runs in namespace `llm` on an optional, tainted **llm node pool** (1 
 | LiteLLM | Gateway: one API key, one model name (`chat-default`) for every client | ✅ deployed |
 | TEI | Embeddings on CPU (BAAI/bge-small-en-v1.5) | ✅ deployed |
 | Qdrant | Vector database (emptyDir: data is re-ingested each session) | ✅ deployed |
-| Secure CI (`rag-api.yaml`) | pytest → build → Trivy → push to GHCR with SBOM and provenance → cosign keyless signing | ✅ built |
+| Secure CI/CD (`rag-api.yaml`) | pytest → build → Trivy → push to GHCR with SBOM and provenance → cosign keyless signing → deploy PR pinning the digest | ✅ built |
 | Quality gate (`rag-quality.yaml`) | Real TEI + Qdrant on a GitHub runner; fails if retrieval drops below 75% | ✅ built |
 | Evaluation (`eval/`) | Retrieval and full-answer scoring; results written to `docs/results/` | ✅ built |
 | SLOs + dashboard | `/v1/ask`: 99% non-5xx and 95% within 20 s, multi-window burn-rate alerts (critical → Discord via aks-sre-platform), Grafana dashboard; alerts covered by promtool unit tests | ✅ built, unit-tested, **verified live** (both fast-burn alerts fired, Discord notified) |
@@ -87,6 +87,7 @@ Problems found while building, and what was done about them:
 - GitHub Actions pinned to **commit SHAs**; no stored registry or signing secrets (GITHUB_TOKEN and GitHub OIDC).
 - Images scanned by **Trivy** (fails on fixable HIGH/CRITICAL), pushed with **SBOM and provenance**, and **signed with cosign** (keyless).
 - Every image in `gitops/llm-stack/kustomization.yaml` is pinned **by digest**.
+- **Signatures are enforced, deploys are pull requests**: after signing, `rag-api.yaml` opens a PR that pins the new digest in Git; Argo CD rolls it out only after a human merges it, so CI never holds cluster credentials. In the cluster, aks-sre-platform's Kyverno `require-signed-images` policy admits a `ghcr.io/ved2278/` image only if it is referenced by digest and signed by this workflow on `main` (verified against the public Rekor log). The manual `unsigned-test-image` workflow pushes a deliberately unsigned image so that refusal can be proven live (aks-sre-platform `scripts/signed-images-check.sh`). The deploy PR needs the repository setting *Allow GitHub Actions to create and approve pull requests*; PRs opened with `GITHUB_TOKEN` do not start other workflows, so the manifests check runs on the next push.
 - rag-api runs as a non-root user with a read-only root filesystem and the RuntimeDefault seccomp profile.
 - **llama.cpp, TEI, Qdrant and LiteLLM run as uid 1000** too (Kyverno `require-run-as-nonroot` in aks-sre-platform), with all capabilities dropped and RuntimeDefault seccomp. Their caches and data live on emptyDir volumes made writable through `fsGroup`; Qdrant uses its official `-unprivileged` image; TEI listens on 8080 (the Service still exposes port 80). **Verified live 24 Dec 2026:** all 5 llm pods Running with 0 restarts, `id` shows uid 1000 (rag-api uid 10001), Kyverno reports 0 failures, network-policy checks 11/11, and the eval is unchanged: source hit rate 0.917, p50 3.29 s once warm.
 - **Admission policies checked in CI**: every push renders the stack and runs aks-sre-platform's 5 enforced Kyverno policies against each workload with the Kyverno CLI (`.github/scripts/kyverno_pods.py`), so a manifest that would be refused in the cluster fails the build first.
@@ -160,7 +161,8 @@ cd rag-api && pip install -r requirements-dev.txt && pytest -q
 - [x] SLO alerts verified live: network partition to the gateway fired both fast-burn alerts ([postmortem](docs/postmortems/2026-12-24-llm-gateway-partition.md))
 - [x] Metric label renamed `endpoint` → `route`; 5 s upstream connect timeout (fail fast); [runbook](docs/runbooks/rag-api-slo.md) linked from every alert (postmortem actions 2, 4, 5)
 - [x] Re-ran the gateway game day: 117 errors, 100% returned in under 10 s (was 60 s), availability alert only ([postmortem](docs/postmortems/2026-12-24-llm-gateway-partition.md))
-- [ ] vLLM backend on GPU behind the same LiteLLM gateway, when GPU quota is available
+- [ ] **Signed-image enforcement and deploy PRs** (see "Security and supply chain"): built; live check pending
+- [ ] vLLM backend on GPU behind the same LiteLLM gateway: **out of scope on this subscription**. The Azure free trial has no GPU quota, so the model runs on CPU; LiteLLM keeps the API the same, so a vLLM backend can be added as one more model entry when a GPU is available
 
 ---
 Built by **Ved Prakash** · [GitHub](https://github.com/ved2278) · [LinkedIn](https://linkedin.com/in/ved2278)
